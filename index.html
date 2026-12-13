@@ -1,0 +1,1058 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>Mini HyperFrames Studio PRO - Ivory Editorial & Seaborn/Excel Engine</title>
+  <script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #1c1917; color: #fafaf9;
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+      display: flex; flex-direction: column; align-items: center;
+      min-height: 100vh; padding: 16px; gap: 12px;
+    }
+    .panel {
+      width: 100%; max-width: 1120px; background: #292524;
+      padding: 12px 16px; border-radius: 10px;
+      border: 1px solid #44403c; display: flex; flex-wrap: wrap;
+      gap: 10px; align-items: center; justify-content: space-between;
+    }
+    .group { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    button, label.btn {
+      background: #c85a32; color: #fff; border: none; padding: 7px 13px;
+      border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer;
+      transition: all 0.15s; display: inline-flex; align-items: center; gap: 5px;
+      user-select: none;
+    }
+    button:hover, label.btn:hover { background: #b04a25; }
+    button.sec, label.sec { background: #44403c; color: #f5f5f4; }
+    button.sec:hover, label.sec:hover { background: #57534e; }
+    button.export { background: #2a6f56; }
+    button.export:hover { background: #205743; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    input[type="file"] { display: none; }
+
+    .badge {
+      font-size: 11px; padding: 3px 8px; border-radius: 4px;
+      background: #1c1917; color: #a8a29e; border: 1px solid #44403c;
+    }
+    .badge.loaded { background: rgba(42, 111, 86, 0.25); color: #6ee7b7; border-color: rgba(110, 231, 183, 0.4); }
+
+    .num-input {
+      width: 62px; background: #1c1917; color: #fafaf9; border: 1px solid #44403c;
+      border-radius: 5px; padding: 5px 6px; font-size: 13px; text-align: right;
+    }
+    .time-text { font-variant-numeric: tabular-nums; font-size: 14px; font-weight: 600; color: #fb923c; }
+
+    .stage-box {
+      width: 100%; max-width: 1120px; aspect-ratio: 16 / 9;
+      background: #faf7f0; border-radius: 12px; overflow: hidden;
+      border: 1px solid #44403c; position: relative;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+    }
+    iframe#stageFrame {
+      width: 1920px; height: 1080px; border: none;
+      transform-origin: 0 0; pointer-events: none; background: #faf7f0;
+    }
+    #srtOverlay {
+      position: absolute; bottom: 5%; left: 50%; transform: translateX(-50%);
+      background: rgba(30, 27, 24, 0.9); color: #faf7f0;
+      padding: 10px 24px; border-radius: 8px; font-size: 18px; font-weight: 500;
+      max-width: 85%; text-align: center; pointer-events: none; display: none;
+    }
+    .drop-hint {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 10px;
+      color: #6e655a; pointer-events: none; text-align: center;
+    }
+
+    .scrubber-row {
+      width: 100%; max-width: 1120px; display: flex; align-items: center; gap: 12px;
+    }
+    input[type="range"] { flex: 1; accent-color: #c85a32; cursor: pointer; }
+    .progress-wrap {
+      width: 100%; max-width: 1120px; height: 6px; background: #292524;
+      border-radius: 3px; overflow: hidden; display: none;
+    }
+    .progress-fill { height: 100%; width: 0%; background: #2a6f56; transition: width 0.1s; }
+    .status-line {
+      width: 100%; max-width: 1120px; display: flex; justify-content: space-between;
+      font-size: 13px; color: #a8a29e;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="panel">
+    <div class="group">
+      <label class="btn">
+        📄 1. AI HTML
+        <input type="file" id="htmlInput" accept=".html,.htm" />
+      </label>
+      <label class="btn sec">
+        🎙️ 2. 성우 음성
+        <input type="file" id="voiceInput" accept="audio/*" />
+      </label>
+      <label class="btn sec">
+        🎵 3. BGM (자동덕킹)
+        <input type="file" id="bgmInput" accept="audio/*" />
+      </label>
+      <label class="btn sec">
+        💬 4. SRT 자막
+        <input type="file" id="srtInput" accept=".srt" />
+      </label>
+      <label class="btn sec" title="HTML 내부에서 asset://파일명 으로 참조할 이미지를 선택하세요">
+        🖼️ 5. 이미지 에셋
+        <input type="file" id="assetInput" accept="image/*" multiple />
+      </label>
+    </div>
+
+    <div class="group">
+      <span id="badgeFx" class="badge loaded">HF_FX Ivory 내장</span>
+      <span id="badgeHtml" class="badge">HTML 미로드</span>
+      <span id="badgeVoice" class="badge">음성 없음</span>
+      <span id="badgeBgm" class="badge">BGM 없음</span>
+      <span id="badgeSrt" class="badge">SRT 없음</span>
+      <span id="badgeAsset" class="badge">에셋 0개</span>
+    </div>
+  </div>
+
+  <div class="stage-box" id="stageBox">
+    <iframe id="stageFrame" sandbox="allow-scripts allow-same-origin"></iframe>
+    <div id="srtOverlay"></div>
+    <div class="drop-hint" id="dropHint">
+      <div style="font-size: 42px;">📜</div>
+      <div style="font-size: 18px; color: #1e1b18; font-weight: 800;">HyperFrames Studio PRO (Ivory Editorial Edition)</div>
+      <div style="font-size: 13px; line-height: 1.6;">
+        AI가 만든 HTML 파일을 불러오면 <b>화면전환 5종 + 키네틱 모션 + Seaborn/Excel 차트 8종</b>이 연결됩니다.<br/>
+        요청받은 이미지 파일들을 이 화면에 드래그 앤 드롭하면 <code>asset://파일명</code>으로 자동 합성됩니다.
+      </div>
+    </div>
+  </div>
+
+  <div class="scrubber-row">
+    <span class="time-text" id="timeDisplay">00:00.0 / 00:10.0</span>
+    <input type="range" id="scrubber" min="0" max="10" step="0.033" value="0" />
+    <span style="font-size:12px; color:#a8a29e;">길이(초):</span>
+    <input type="number" id="durInput" class="num-input" value="10" min="1" max="3600" />
+  </div>
+
+  <div class="panel">
+    <div class="group">
+      <button id="playBtn" class="sec">▶ 재생</button>
+      <button id="resetBtn" class="sec">↺ 처음으로</button>
+      <button id="speedBtn" class="sec">배속: 1.0x</button>
+      <button id="loopABtn" class="sec">A점 설정</button>
+      <button id="loopBBtn" class="sec">B점 설정</button>
+      <button id="loopClearBtn" class="sec" style="display:none;">반복 해제</button>
+    </div>
+
+    <div class="group">
+      <label style="font-size:12px; color:#e7e5e4; display:flex; align-items:center; gap:5px; cursor:pointer;">
+        <input type="checkbox" id="duckingToggle" checked /> BGM 자동 덕킹
+      </label>
+      <button id="fastExportBtn" class="export">⚡ 초고속 MP4 렌더링 (오프라인)</button>
+    </div>
+  </div>
+
+  <div class="progress-wrap" id="progressWrap">
+    <div class="progress-fill" id="progressFill"></div>
+  </div>
+  <div class="status-line">
+    <span id="statusMsg">대기 중 — AI HTML 파일을 먼저 불러오세요.</span>
+    <span id="loopInfo"></span>
+  </div>
+
+  <script>
+    // =========================================================================
+    // [CORE ENGINE] 모션 그래픽 + 화면전환 + Seaborn/Excel 차트 8종 (Ivory 테마 기본 지원)
+    // =========================================================================
+    function createHF_FX() {
+      const clamp = (v, min = 0, max = 1) => Math.min(Math.max(v, min), max);
+      const easeOutCubic = t => 1 - Math.pow(1 - clamp(t), 3);
+      const easeInOutCubic = t => {
+        t = clamp(t);
+        return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      };
+      const easeOutBack = t => {
+        t = clamp(t);
+        const c1 = 1.70158, c3 = c1 + 1;
+        return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+      };
+      const seededRandom = seed => {
+        const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+        return x - Math.floor(x);
+      };
+
+      // 아이보리 에디토리얼 기본 팔레트
+      const IVORY_PALETTE = ['#C85A32', '#2A6F56', '#2B4C6F', '#D99B26', '#7C3AED', '#475569'];
+
+      // 차트 공통 배경 패널 & 그리드 (아이보리 테마 최적화)
+      function drawChartAxes(ctx, x, y, w, h, yTicks = 5, maxVal = 100, minVal = 0) {
+        ctx.save();
+        ctx.fillStyle = '#FFFDF9';
+        ctx.strokeStyle = '#DCD3C1';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.roundRect(x - 70, y - 35, w + 105, h + 100, 18); ctx.fill(); ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(110, 101, 90, 0.18)';
+        ctx.lineWidth = 1.5;
+        ctx.fillStyle = '#6E655A';
+        ctx.font = '600 24px "IBM Plex Sans KR", Pretendard, sans-serif';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+
+        for (let i = 0; i <= yTicks; i++) {
+          const ratio = i / yTicks;
+          const py = y + h - ratio * h;
+          const val = minVal + (maxVal - minVal) * ratio;
+          ctx.beginPath(); ctx.moveTo(x, py); ctx.lineTo(x + w, py); ctx.stroke();
+          ctx.fillText(Math.round(val), x - 16, py);
+        }
+        ctx.restore();
+      }
+
+      function getHeatmapColor(norm, palette = 'terracotta') {
+        norm = clamp(norm);
+        if (palette === 'viridis') {
+          const r = Math.round(68 + Math.pow(norm, 1.5) * 185);
+          const g = Math.round(1 + norm * 228);
+          const b = Math.round(84 + Math.sin(norm * Math.PI) * 110 - norm * 45);
+          return `rgb(${r},${g},${b})`;
+        }
+        // 아이보리 배경에 어울리는 Warm Cream -> Terracotta Rust 그라데이션
+        const r = Math.round(245 - norm * 45);
+        const g = Math.round(238 - norm * 148);
+        const b = Math.round(224 - norm * 174);
+        return `rgb(${r},${g},${b})`;
+      }
+
+      return {
+        clamp, easeOutCubic, easeInOutCubic, easeOutBack, seededRandom,
+
+        // =====================================================================
+        // [A] 키네틱 모션 & 파티클 5종
+        // =====================================================================
+        kineticTitle(ctx, text, cx, cy, localT, opts = {}) {
+          const {
+            fontSize = 220, fontFamily = '"Black Han Sans", Pretendard, sans-serif',
+            color = '#1E1B18', accentColor = '#C85A32', stagger = 0.04, duration = 0.55,
+            maxWidth = 1720
+          } = opts;
+
+          ctx.save();
+          // 긴 문장일 경우 가로폭에 맞춰 폰트 크기 자동 보정 (최소 140px 이상 유지)
+          let actualSize = fontSize;
+          ctx.font = `400 ${actualSize}px ${fontFamily}`;
+          const rawWidth = ctx.measureText(text).width;
+          if (rawWidth > maxWidth) {
+            actualSize = Math.max(130, Math.floor(actualSize * (maxWidth / rawWidth)));
+          }
+          ctx.font = `400 ${actualSize}px ${fontFamily}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+
+          const chars = [...text];
+          const tracking = easeOutCubic(localT / 0.8) * 4;
+          const widths = chars.map(ch => ctx.measureText(ch).width + tracking);
+          const totalW = widths.reduce((a, b) => a + b, 0);
+          let curX = cx - totalW / 2;
+
+          chars.forEach((ch, i) => {
+            const charT = (localT - i * stagger) / duration;
+            const p = easeOutBack(charT);
+            const alpha = clamp(charT * 2.2);
+            const charX = curX + widths[i] / 2;
+            if (alpha > 0) {
+              ctx.save();
+              ctx.globalAlpha *= alpha;
+              ctx.translate(charX, cy + (1 - p) * 55);
+              const sc = 0.4 + 0.6 * p;
+              ctx.scale(sc, sc);
+              if (charT > 0 && charT < 0.7) {
+                ctx.shadowColor = accentColor + '55';
+                ctx.shadowBlur = 18 * (1 - charT);
+              }
+              ctx.fillStyle = color;
+              ctx.fillText(ch, 0, 0);
+              ctx.restore();
+            }
+            curX += widths[i];
+          });
+          ctx.restore();
+        },
+
+        maskHighlight(ctx, text, cx, cy, localT, opts = {}) {
+          const {
+            fontSize = 36, fontFamily = '"IBM Plex Sans KR", Pretendard, sans-serif',
+            bgColor = '#C85A32', textColor = '#FFFDF9'
+          } = opts;
+          ctx.save();
+          ctx.font = `700 ${fontSize}px ${fontFamily}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const w = ctx.measureText(text).width + 52, h = fontSize + 28;
+          const boxP = easeOutCubic(localT / 0.45), txtP = easeOutCubic((localT - 0.12) / 0.45);
+          ctx.fillStyle = bgColor;
+          ctx.beginPath(); ctx.roundRect(cx - w / 2, cy - h / 2, w * boxP, h, 10); ctx.fill();
+          ctx.beginPath(); ctx.rect(cx - w / 2, cy - h / 2, w, h); ctx.clip();
+          ctx.fillStyle = textColor;
+          ctx.fillText(text, cx, cy + (1 - txtP) * h);
+          ctx.restore();
+        },
+
+        particleField(ctx, globalT, opts = {}) {
+          const { count = 45, color = '#C85A32', blendMode = 'source-over' } = opts;
+          ctx.save();
+          ctx.globalCompositeOperation = blendMode;
+          for (let i = 0; i < count; i++) {
+            const sx = seededRandom(i * 3 + 1) * 1920, sy = seededRandom(i * 3 + 2) * 1080;
+            const vy = 18 + seededRandom(i * 3 + 3) * 45, amp = 16 + seededRandom(i * 7) * 40;
+            const freq = 0.4 + seededRandom(i * 11) * 1.2, r = 2 + seededRandom(i * 13) * 4.5;
+            const y = ((sy - globalT * vy) % 1080 + 1080) % 1080;
+            const x = sx + Math.sin(globalT * freq + i) * amp;
+            ctx.fillStyle = color;
+            ctx.globalAlpha = 0.08 + 0.16 * (0.5 + 0.5 * Math.sin(globalT * 2.5 + i * 2));
+            ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.restore();
+        },
+
+        impactBurst(ctx, cx, cy, localT, color = '#C85A32') {
+          if (localT < 0 || localT > 1.2) return;
+          const p = easeOutCubic(localT / 1.0), alpha = 1 - clamp(localT / 1.0);
+          ctx.save();
+          ctx.strokeStyle = color; ctx.globalAlpha = alpha * 0.65; ctx.lineWidth = 7 * (1 - p);
+          ctx.beginPath(); ctx.arc(cx, cy, 50 + p * 360, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = color;
+          for (let i = 0; i < 20; i++) {
+            const ang = (Math.PI * 2 * i) / 20 + seededRandom(i) * 0.25;
+            const dist = (60 + seededRandom(i * 5) * 300) * p;
+            ctx.globalAlpha = alpha * 0.85;
+            ctx.beginPath(); ctx.arc(cx + Math.cos(ang) * dist, cy + Math.sin(ang) * dist, (1 - p) * 7, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.restore();
+        },
+
+        glitchText(ctx, text, cx, cy, globalT, opts = {}) {
+          const { fontSize = 96, fontFamily = '"Black Han Sans", Pretendard, sans-serif', intensity = 1.0 } = opts;
+          ctx.save();
+          ctx.font = `400 ${fontSize}px ${fontFamily}`;
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          const pulse = Math.sin(globalT * 29) * Math.sin(globalT * 7);
+          const shift = pulse > 0.6 ? (seededRandom(Math.floor(globalT * 60)) - 0.5) * 24 * intensity : 0;
+          if (shift !== 0) {
+            ctx.fillStyle = 'rgba(200, 90, 50, 0.75)'; ctx.fillText(text, cx + shift, cy - 2);
+            ctx.fillStyle = 'rgba(43, 76, 111, 0.75)'; ctx.fillText(text, cx - shift, cy + 2);
+          }
+          ctx.fillStyle = '#1E1B18'; ctx.fillText(text, cx, cy);
+          ctx.restore();
+        },
+
+        // =====================================================================
+        // [B] 화면전환 5종 (아이보리 테마 색상 기본값 적용)
+        // =====================================================================
+        wipe(ctx, progress, mode = 'out', color = '#C85A32') {
+          const p = easeInOutCubic(progress);
+          if (p <= 0 || p >= 1) return;
+          ctx.save(); ctx.fillStyle = color;
+          if (mode === 'out') ctx.fillRect(0, 0, 1920 * p, 1080);
+          else ctx.fillRect(1920 * p, 0, 1920 * (1 - p), 1080);
+          ctx.restore();
+        },
+
+        iris(ctx, progress, mode = 'in', cx = 960, cy = 540, color = '#EFE9DC') {
+          const p = easeInOutCubic(progress);
+          if ((mode === 'in' && p >= 1) || (mode === 'out' && p <= 0)) return;
+          const r = mode === 'in' ? 1150 * p : 1150 * (1 - p);
+          ctx.save(); ctx.fillStyle = color;
+          ctx.beginPath(); ctx.rect(0, 0, 1920, 1080); ctx.arc(cx, cy, Math.max(0, r), 0, Math.PI * 2, true); ctx.fill();
+          ctx.restore();
+        },
+
+        shutterBlinds(ctx, progress, mode = 'out', count = 12, color = '#DCD3C1') {
+          const p = easeInOutCubic(progress);
+          if (p <= 0 || p >= 1) return;
+          const sliceW = 1920 / count;
+          ctx.save(); ctx.fillStyle = color;
+          for (let i = 0; i < count; i++) {
+            const w = mode === 'out' ? sliceW * p : sliceW * (1 - p);
+            const x = mode === 'out' ? i * sliceW : i * sliceW + (sliceW - w);
+            ctx.fillRect(x, 0, w + 1, 1080);
+          }
+          ctx.restore();
+        },
+
+        flash(ctx, progress, mode = 'in', color = '#FFFDF9') {
+          const p = clamp(progress);
+          const alpha = mode === 'in' ? (1 - easeOutCubic(p)) * 0.9 : easeOutCubic(p) * 0.9;
+          if (alpha <= 0.01) return;
+          ctx.save(); ctx.fillStyle = color; ctx.globalAlpha = alpha; ctx.fillRect(0, 0, 1920, 1080); ctx.restore();
+        },
+
+        glitchCut(ctx, progress, t, mode = 'out') {
+          const p = clamp(progress);
+          if (p <= 0 || p >= 1) return;
+          const intensity = mode === 'out' ? p : 1 - p;
+          ctx.save();
+          for (let i = 0; i < 18; i++) {
+            if (seededRandom(i + Math.floor(t * 50)) < intensity) {
+              const y = seededRandom(i * 7) * 1080, h = 15 + seededRandom(i * 13) * 65;
+              ctx.fillStyle = i % 3 === 0 ? '#C85A32' : (i % 3 === 1 ? '#2B4C6F' : '#EFE9DC');
+              ctx.globalAlpha = 0.85 * intensity;
+              ctx.fillRect(0, y, 1920, h);
+            }
+          }
+          ctx.restore();
+        },
+
+        applySceneTransition(ctx, localT, sceneDur, globalT, opts = {}) {
+          const { inType = 'none', outType = 'none', transDur = 0.65, color = '#EFE9DC' } = opts;
+          if (localT < transDur && inType !== 'none') {
+            const p = localT / transDur;
+            if (inType === 'iris') this.iris(ctx, p, 'in', 960, 540, color);
+            if (inType === 'wipe') this.wipe(ctx, p, 'in', color);
+            if (inType === 'blinds') this.shutterBlinds(ctx, p, 'in', 12, color);
+            if (inType === 'flash') this.flash(ctx, p, 'in', '#FFFDF9');
+            if (inType === 'glitch') this.glitchCut(ctx, p, globalT, 'in');
+          }
+          const rem = sceneDur - localT;
+          if (rem < transDur && rem > 0 && outType !== 'none') {
+            const p = 1 - (rem / transDur);
+            if (outType === 'iris') this.iris(ctx, p, 'out', 960, 540, color);
+            if (outType === 'wipe') this.wipe(ctx, p, 'out', color);
+            if (outType === 'blinds') this.shutterBlinds(ctx, p, 'out', 12, color);
+            if (outType === 'flash') this.flash(ctx, p, 'out', '#FFFDF9');
+            if (outType === 'glitch') this.glitchCut(ctx, p, globalT, 'out');
+          }
+        },
+
+        // =====================================================================
+        // [C] 엑셀(Excel) & Seaborn 시각화 차트 8종 (아이보리 에디토리얼 톤)
+        // =====================================================================
+        barChart(ctx, opts = {}) {
+          const { x = 220, y = 290, w = 1480, h = 490, items = [], progress = 1, unit = '', maxVal = null } = opts;
+          if (!items.length) return;
+          const p = easeOutCubic(progress);
+          const topVal = maxVal || Math.max(...items.map(i => i.value)) * 1.15;
+
+          drawChartAxes(ctx, x, y, w, h, 5, topVal, 0);
+          ctx.save();
+          const slotW = w / items.length;
+          const barW = Math.min(180, slotW * 0.55);
+
+          items.forEach((item, idx) => {
+            const val = item.value * p;
+            const barH = (val / topVal) * h;
+            const bx = x + slotW * idx + (slotW - barW) / 2;
+            const by = y + h - barH;
+
+            ctx.fillStyle = item.color || IVORY_PALETTE[idx % IVORY_PALETTE.length];
+            ctx.beginPath(); ctx.roundRect(bx, by, barW, barH, [12, 12, 0, 0]); ctx.fill();
+
+            ctx.fillStyle = '#1E1B18';
+            ctx.font = '800 30px "IBM Plex Sans KR", Pretendard, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(`${Math.round(val)}${unit}`, bx + barW / 2, by - 16);
+
+            ctx.fillStyle = '#1E1B18';
+            ctx.font = '700 24px Pretendard, sans-serif';
+            ctx.fillText(item.label, bx + barW / 2, y + h + 38);
+          });
+          ctx.restore();
+        },
+
+        lineChart(ctx, opts = {}) {
+          const { x = 220, y = 290, w = 1480, h = 490, labels = [], series = [], progress = 1, maxVal = null } = opts;
+          if (!series.length || !labels.length) return;
+          const p = easeInOutCubic(progress);
+          const allVals = series.flatMap(s => s.values);
+          const topVal = maxVal || Math.max(...allVals) * 1.15;
+
+          drawChartAxes(ctx, x, y, w, h, 5, topVal, 0);
+          ctx.save();
+          const stepX = w / Math.max(1, labels.length - 1);
+          labels.forEach((lb, i) => {
+            ctx.fillStyle = '#6E655A';
+            ctx.font = '700 24px "IBM Plex Sans KR", Pretendard, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(lb, x + i * stepX, y + h + 38);
+          });
+
+          ctx.beginPath(); ctx.rect(x - 20, y - 30, (w + 40) * p, h + 60); ctx.clip();
+
+          series.forEach((s, sIdx) => {
+            const col = s.color || IVORY_PALETTE[sIdx % IVORY_PALETTE.length];
+            const pts = s.values.map((v, i) => ({ px: x + i * stepX, py: y + h - (v / topVal) * h, val: v }));
+
+            const areaGrad = ctx.createLinearGradient(0, y, 0, y + h);
+            areaGrad.addColorStop(0, col + '33');
+            areaGrad.addColorStop(1, col + '00');
+            ctx.fillStyle = areaGrad;
+            ctx.beginPath(); ctx.moveTo(pts[0].px, y + h);
+            pts.forEach(pt => ctx.lineTo(pt.px, pt.py));
+            ctx.lineTo(pts[pts.length - 1].px, y + h); ctx.closePath(); ctx.fill();
+
+            ctx.strokeStyle = col; ctx.lineWidth = 5;
+            ctx.beginPath();
+            pts.forEach((pt, i) => i === 0 ? ctx.moveTo(pt.px, pt.py) : ctx.lineTo(pt.px, pt.py));
+            ctx.stroke();
+
+            pts.forEach(pt => {
+              ctx.fillStyle = '#FFFDF9'; ctx.strokeStyle = col; ctx.lineWidth = 4;
+              ctx.beginPath(); ctx.arc(pt.px, pt.py, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+              ctx.fillStyle = '#1E1B18'; ctx.font = '700 24px "IBM Plex Sans KR", sans-serif'; ctx.textAlign = 'center';
+              ctx.fillText(pt.val, pt.px, pt.py - 18);
+            });
+          });
+          ctx.restore();
+        },
+
+        donutChart(ctx, opts = {}) {
+          const { cx = 680, cy = 540, radius = 240, innerRatio = 0.58, slices = [], centerTitle = '', centerValue = '', progress = 1 } = opts;
+          if (!slices.length) return;
+          const p = easeOutCubic(progress);
+          const total = slices.reduce((acc, s) => acc + s.value, 0);
+
+          ctx.save();
+          let startAng = -Math.PI / 2;
+          slices.forEach((sl, i) => {
+            const sliceAng = (sl.value / total) * Math.PI * 2 * p;
+            const col = sl.color || IVORY_PALETTE[i % IVORY_PALETTE.length];
+            ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, radius, startAng, startAng + sliceAng); ctx.closePath();
+            ctx.fillStyle = col; ctx.fill();
+            startAng += sliceAng;
+          });
+
+          if (innerRatio > 0) {
+            ctx.fillStyle = '#FAF7F0';
+            ctx.beginPath(); ctx.arc(cx, cy, radius * innerRatio, 0, Math.PI * 2); ctx.fill();
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#6E655A'; ctx.font = '600 24px Pretendard, sans-serif';
+            ctx.fillText(centerTitle, cx, cy - 18);
+            ctx.fillStyle = '#1E1B18'; ctx.font = '900 48px "IBM Plex Sans KR", sans-serif';
+            ctx.fillText(centerValue, cx, cy + 34);
+          }
+
+          slices.forEach((sl, i) => {
+            const lx = cx + radius + 110;
+            const ly = cy - ((slices.length - 1) * 36) + i * 72;
+            const col = sl.color || IVORY_PALETTE[i % IVORY_PALETTE.length];
+            const pct = ((sl.value / total) * 100).toFixed(1);
+            ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect(lx, ly - 14, 28, 28, 6); ctx.fill();
+            ctx.textAlign = 'left'; ctx.fillStyle = '#1E1B18'; ctx.font = '700 26px Pretendard, sans-serif';
+            ctx.fillText(`${sl.label}`, lx + 44, ly + 8);
+            ctx.fillStyle = '#C85A32'; ctx.font = '700 26px "IBM Plex Sans KR", sans-serif';
+            ctx.fillText(`${pct}% (${sl.value})`, lx + 280, ly + 8);
+          });
+          ctx.restore();
+        },
+
+        radarChart(ctx, opts = {}) {
+          const { cx = 960, cy = 545, radius = 260, axes = [], datasets = [], progress = 1 } = opts;
+          const n = axes.length;
+          if (n < 3) return;
+          const p = easeOutBack(progress);
+
+          ctx.save();
+          for (let lvl = 1; lvl <= 5; lvl++) {
+            const r = (radius / 5) * lvl;
+            ctx.strokeStyle = 'rgba(110, 101, 90, 0.25)'; ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            for (let i = 0; i < n; i++) {
+              const ang = -Math.PI / 2 + (Math.PI * 2 * i) / n;
+              const px = cx + Math.cos(ang) * r, py = cy + Math.sin(ang) * r;
+              i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+            }
+            ctx.closePath(); ctx.stroke();
+          }
+
+          axes.forEach((ax, i) => {
+            const ang = -Math.PI / 2 + (Math.PI * 2 * i) / n;
+            const px = cx + Math.cos(ang) * radius, py = cy + Math.sin(ang) * radius;
+            ctx.strokeStyle = 'rgba(110, 101, 90, 0.3)';
+            ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(px, py); ctx.stroke();
+
+            const lx = cx + Math.cos(ang) * (radius + 46), ly = cy + Math.sin(ang) * (radius + 46);
+            ctx.fillStyle = '#1E1B18'; ctx.font = '700 24px Pretendard, sans-serif';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(ax, lx, ly);
+          });
+
+          datasets.forEach((ds, dIdx) => {
+            const col = ds.color || IVORY_PALETTE[dIdx % IVORY_PALETTE.length];
+            ctx.fillStyle = col + '33'; ctx.strokeStyle = col; ctx.lineWidth = 4;
+            ctx.beginPath();
+            ds.values.forEach((val, i) => {
+              const ang = -Math.PI / 2 + (Math.PI * 2 * i) / n;
+              const r = (clamp(val / 100) * radius) * p;
+              const px = cx + Math.cos(ang) * r, py = cy + Math.sin(ang) * r;
+              i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+            });
+            ctx.closePath(); ctx.fill(); ctx.stroke();
+          });
+          ctx.restore();
+        },
+
+        kdePlot(ctx, opts = {}) {
+          const { x = 220, y = 290, w = 1480, h = 490, curves = [], progress = 1, xMin = 0, xMax = 100 } = opts;
+          const p = easeOutCubic(progress);
+          drawChartAxes(ctx, x, y, w, h, 4, 100, 0);
+
+          ctx.save();
+          curves.forEach((c, idx) => {
+            const col = c.color || IVORY_PALETTE[idx % IVORY_PALETTE.length];
+            const steps = 120, pts = [];
+            let peak = 0;
+
+            for (let i = 0; i <= steps; i++) {
+              const xv = xMin + ((xMax - xMin) * i) / steps;
+              const z = (xv - c.mean) / c.std;
+              const dens = Math.exp(-0.5 * z * z);
+              if (dens > peak) peak = dens;
+              pts.push({ ratioX: i / steps, dens });
+            }
+
+            ctx.fillStyle = col + '33'; ctx.strokeStyle = col; ctx.lineWidth = 4.5;
+            ctx.beginPath(); ctx.moveTo(x, y + h);
+            pts.forEach(pt => {
+              ctx.lineTo(x + pt.ratioX * w, y + h - ((pt.dens / peak) * (h * 0.86) * p));
+            });
+            ctx.lineTo(x + w, y + h); ctx.closePath(); ctx.fill(); ctx.stroke();
+
+            const meanX = x + ((c.mean - xMin) / (xMax - xMin)) * w;
+            ctx.strokeStyle = col; ctx.setLineDash([8, 6]); ctx.lineWidth = 2.5;
+            ctx.beginPath(); ctx.moveTo(meanX, y + 36); ctx.lineTo(meanX, y + h); ctx.stroke();
+            ctx.setLineDash([]);
+
+            ctx.fillStyle = col; ctx.font = '700 24px "IBM Plex Sans KR", sans-serif'; ctx.textAlign = 'center';
+            ctx.fillText(`${c.label} (평균 ${c.mean})`, meanX, y + 18);
+          });
+          ctx.restore();
+        },
+
+        heatmap(ctx, opts = {}) {
+          const { x = 320, y = 270, w = 1280, h = 520, matrix = [], xLabels = [], yLabels = [], palette = 'terracotta', progress = 1 } = opts;
+          const rows = matrix.length;
+          if (!rows) return;
+          const cols = matrix[0].length;
+          const flat = matrix.flat();
+          const minV = Math.min(...flat), maxV = Math.max(...flat);
+          const cellW = w / cols, cellH = h / rows;
+
+          ctx.save();
+          for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+              const cellDelay = ((r * cols + c) / (rows * cols)) * 0.45;
+              const cellP = easeOutCubic((progress - cellDelay) / 0.55);
+              if (cellP <= 0) continue;
+
+              const val = matrix[r][c];
+              const norm = (val - minV) / Math.max(1e-5, maxV - minV);
+              const cx = x + c * cellW, cy = y + r * cellH;
+
+              ctx.globalAlpha = cellP;
+              ctx.fillStyle = getHeatmapColor(norm, palette);
+              ctx.beginPath(); ctx.roundRect(cx + 4, cy + 4, cellW - 8, cellH - 8, 8); ctx.fill();
+
+              ctx.fillStyle = norm > 0.55 ? '#FFFDF9' : '#1E1B18';
+              ctx.font = '800 28px "IBM Plex Sans KR", sans-serif';
+              ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+              ctx.fillText(val, cx + cellW / 2, cy + cellH / 2);
+            }
+          }
+
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = '#1E1B18'; ctx.font = '700 24px Pretendard, sans-serif';
+          xLabels.forEach((xl, c) => { ctx.textAlign = 'center'; ctx.fillText(xl, x + c * cellW + cellW / 2, y + h + 36); });
+          yLabels.forEach((yl, r) => { ctx.textAlign = 'right'; ctx.fillText(yl, x - 20, y + r * cellH + cellH / 2); });
+          ctx.restore();
+        },
+
+        scatterRegPlot(ctx, opts = {}) {
+          const { x = 220, y = 290, w = 1480, h = 490, points = [], pointColor = '#2B4C6F', lineColor = '#C85A32', progress = 1 } = opts;
+          if (points.length < 2) return;
+          drawChartAxes(ctx, x, y, w, h, 5, 100, 0);
+
+          ctx.save();
+          const n = points.length;
+          const sumX = points.reduce((a, b) => a + b.x, 0), sumY = points.reduce((a, b) => a + b.y, 0);
+          const sumXY = points.reduce((a, b) => a + b.x * b.y, 0), sumXX = points.reduce((a, b) => a + b.x * b.x, 0);
+          const slope = (n * sumXY - sumX * sumY) / Math.max(1e-5, (n * sumXX - sumX * sumX));
+          const intercept = (sumY - slope * sumX) / n;
+
+          const visibleCount = Math.floor(n * clamp(progress * 1.3));
+          points.slice(0, visibleCount).forEach(pt => {
+            const px = x + (clamp(pt.x, 0, 100) / 100) * w;
+            const py = y + h - (clamp(pt.y, 0, 100) / 100) * h;
+            ctx.fillStyle = pointColor; ctx.globalAlpha = 0.85;
+            ctx.beginPath(); ctx.arc(px, py, 9, 0, Math.PI * 2); ctx.fill();
+          });
+
+          const lineP = easeInOutCubic((progress - 0.3) / 0.7);
+          if (lineP > 0) {
+            const y0 = clamp(intercept, 0, 100), y1 = clamp(intercept + slope * 100, 0, 100);
+            const sx = x, sy = y + h - (y0 / 100) * h;
+            const ex = x + w * lineP, ey = sy + ((y + h - (y1 / 100) * h) - sy) * lineP;
+
+            ctx.fillStyle = lineColor + '22';
+            ctx.beginPath(); ctx.moveTo(sx, sy - 32); ctx.lineTo(ex, ey - 32); ctx.lineTo(ex, ey + 32); ctx.lineTo(sx, sy + 32); ctx.closePath(); ctx.fill();
+
+            ctx.globalAlpha = 1; ctx.strokeStyle = lineColor; ctx.lineWidth = 5;
+            ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
+          }
+          ctx.restore();
+        },
+
+        waterfallChart(ctx, opts = {}) {
+          const { x = 220, y = 290, w = 1480, h = 490, steps = [], progress = 1, maxVal = 120 } = opts;
+          if (!steps.length) return;
+          drawChartAxes(ctx, x, y, w, h, 5, maxVal, 0);
+
+          const p = easeOutCubic(progress);
+          const slotW = w / steps.length, barW = Math.min(160, slotW * 0.55);
+          let running = 0;
+
+          ctx.save();
+          steps.forEach((st, i) => {
+            const startVal = st.isTotal ? 0 : running;
+            const endVal = st.isTotal ? st.delta : running + st.delta;
+            running = endVal;
+
+            const low = Math.min(startVal, endVal), high = Math.max(startVal, endVal);
+            const barH = ((high - low) / maxVal) * h * p;
+            const bx = x + slotW * i + (slotW - barW) / 2;
+            const by = y + h - (high / maxVal) * h;
+
+            ctx.fillStyle = st.isTotal ? '#2B4C6F' : (st.delta >= 0 ? '#2A6F56' : '#C85A32');
+            ctx.beginPath(); ctx.roundRect(bx, by, barW, Math.max(4, barH), 8); ctx.fill();
+
+            const prefix = (!st.isTotal && st.delta > 0) ? '+' : '';
+            ctx.fillStyle = '#1E1B18'; ctx.font = '800 26px "IBM Plex Sans KR", sans-serif'; ctx.textAlign = 'center';
+            ctx.fillText(`${prefix}${st.delta}`, bx + barW / 2, by - 14);
+
+            ctx.fillStyle = '#1E1B18'; ctx.font = '700 24px Pretendard, sans-serif';
+            ctx.fillText(st.label, bx + barW / 2, y + h + 38);
+          });
+          ctx.restore();
+        }
+      };
+    }
+
+    // =========================================================================
+    // 스튜디오 제어 로직 (이하 동일)
+    // =========================================================================
+    const frame = document.getElementById('stageFrame');
+    const stageBox = document.getElementById('stageBox');
+    const srtOverlay = document.getElementById('srtOverlay');
+    const dropHint = document.getElementById('dropHint');
+    const scrubber = document.getElementById('scrubber');
+    const durInput = document.getElementById('durInput');
+    const timeDisplay = document.getElementById('timeDisplay');
+    const statusMsg = document.getElementById('statusMsg');
+
+    let duration = 10.0, currentTime = 0.0, isPlaying = false, isRendering = false;
+    let playbackRate = 1.0, lastTs = null, loopA = null, loopB = null;
+    let voiceEl = null, bgmEl = null, voiceBuffer = null, bgmBuffer = null;
+    let audioCtx = null, analyser = null, bgmGain = null;
+    let srtItems = [];
+    const assetMap = new Map();
+
+    function fitStage() { frame.style.transform = `scale(${stageBox.clientWidth / 1920})`; }
+    window.addEventListener('resize', fitStage);
+    fitStage();
+
+    function fmtTime(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = (sec % 60).toFixed(1).padStart(4, '0');
+      return `${m}:${s}`;
+    }
+
+    function getActiveSrt(t) { return srtItems.find(item => t >= item.start && t <= item.end) || null; }
+
+    function syncFrame(t) {
+      const activeSrt = getActiveSrt(t);
+      const captionText = activeSrt ? activeSrt.text : '';
+      if (srtItems.length > 0 && captionText) {
+        srtOverlay.style.display = 'block';
+        srtOverlay.textContent = captionText;
+      } else {
+        srtOverlay.style.display = 'none';
+      }
+      if (!frame.contentWindow) return;
+      if (!frame.contentWindow.HF_FX) frame.contentWindow.HF_FX = createHF_FX();
+      frame.contentWindow.postMessage({ type: 'HYPERFRAMES_SEEK', time: t, duration, caption: captionText }, '*');
+      try {
+        const doc = frame.contentDocument;
+        if (doc && doc.getAnimations) doc.getAnimations().forEach(a => { a.pause(); a.currentTime = t * 1000; });
+      } catch (e) {}
+    }
+
+    function updateUI() {
+      scrubber.value = currentTime;
+      timeDisplay.textContent = `${fmtTime(currentTime)} / ${fmtTime(duration)}`;
+      syncFrame(currentTime);
+    }
+
+    function setupAudioGraph() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (voiceEl && !voiceEl._connected) {
+        const src = audioCtx.createMediaElementSource(voiceEl);
+        analyser = audioCtx.createAnalyser(); analyser.fftSize = 256;
+        src.connect(analyser); analyser.connect(audioCtx.destination);
+        voiceEl._connected = true;
+      }
+      if (bgmEl && !bgmEl._connected) {
+        const src = audioCtx.createMediaElementSource(bgmEl);
+        bgmGain = audioCtx.createGain(); bgmGain.gain.value = 0.4;
+        src.connect(bgmGain); bgmGain.connect(audioCtx.destination);
+        bgmEl._connected = true;
+      }
+    }
+
+    function applyLiveDucking() {
+      if (!bgmGain || !bgmEl) return;
+      const enabled = document.getElementById('duckingToggle').checked;
+      if (!enabled || !analyser || !voiceEl || voiceEl.paused) {
+        bgmGain.gain.setTargetAtTime(0.4, audioCtx.currentTime, 0.15);
+        return;
+      }
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      analyser.getByteTimeDomainData(data);
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) { const v = (data[i] - 128) / 128; sum += v * v; }
+      const rms = Math.sqrt(sum / data.length);
+      bgmGain.gain.setTargetAtTime(rms > 0.02 ? 0.12 : 0.42, audioCtx.currentTime, 0.18);
+    }
+
+    function loop(ts) {
+      if (!isPlaying) return;
+      if (lastTs === null) lastTs = ts;
+      const dt = ((ts - lastTs) / 1000) * playbackRate;
+      lastTs = ts;
+      if (voiceEl && !voiceEl.paused) currentTime = voiceEl.currentTime;
+      else currentTime += dt;
+
+      if (loopA !== null && loopB !== null && loopB > loopA && currentTime >= loopB) {
+        currentTime = loopA;
+        if (voiceEl) voiceEl.currentTime = loopA;
+        if (bgmEl) bgmEl.currentTime = loopA % (bgmEl.duration || 1);
+      }
+      if (currentTime >= duration) { currentTime = duration; stopPlay(); updateUI(); return; }
+      applyLiveDucking(); updateUI(); requestAnimationFrame(loop);
+    }
+
+    function startPlay() {
+      if (isRendering) return;
+      setupAudioGraph();
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+      if (currentTime >= duration) currentTime = loopA ?? 0;
+      isPlaying = true; lastTs = null;
+      document.getElementById('playBtn').textContent = '⏸ 일시정지';
+      if (voiceEl) { voiceEl.playbackRate = playbackRate; voiceEl.currentTime = currentTime; voiceEl.play(); }
+      if (bgmEl) { bgmEl.playbackRate = playbackRate; bgmEl.currentTime = currentTime % (bgmEl.duration || 1); bgmEl.play(); }
+      requestAnimationFrame(loop);
+    }
+
+    function stopPlay() {
+      isPlaying = false;
+      document.getElementById('playBtn').textContent = '▶ 재생';
+      if (voiceEl) voiceEl.pause();
+      if (bgmEl) bgmEl.pause();
+    }
+
+    document.getElementById('playBtn').onclick = () => isPlaying ? stopPlay() : startPlay();
+    document.getElementById('resetBtn').onclick = () => {
+      stopPlay(); currentTime = loopA ?? 0;
+      if (voiceEl) voiceEl.currentTime = currentTime;
+      if (bgmEl) bgmEl.currentTime = currentTime % (bgmEl.duration || 1);
+      updateUI();
+    };
+    document.getElementById('speedBtn').onclick = (e) => {
+      const rates = [1.0, 1.5, 2.0];
+      playbackRate = rates[(rates.indexOf(playbackRate) + 1) % rates.length];
+      e.target.textContent = `배속: ${playbackRate.toFixed(1)}x`;
+      if (voiceEl) voiceEl.playbackRate = playbackRate;
+      if (bgmEl) bgmEl.playbackRate = playbackRate;
+    };
+    function updateLoopUI() {
+      const info = document.getElementById('loopInfo'), clearBtn = document.getElementById('loopClearBtn');
+      if (loopA !== null || loopB !== null) {
+        info.textContent = `🔁 구간반복: ${loopA !== null ? fmtTime(loopA) : '00:00.0'} ~ ${loopB !== null ? fmtTime(loopB) : '끝'}`;
+        clearBtn.style.display = 'inline-flex';
+      } else { info.textContent = ''; clearBtn.style.display = 'none'; }
+    }
+    document.getElementById('loopABtn').onclick = () => { loopA = currentTime; updateLoopUI(); };
+    document.getElementById('loopBBtn').onclick = () => { loopB = currentTime; updateLoopUI(); };
+    document.getElementById('loopClearBtn').onclick = () => { loopA = null; loopB = null; updateLoopUI(); };
+    scrubber.oninput = (e) => {
+      currentTime = parseFloat(e.target.value);
+      if (voiceEl) voiceEl.currentTime = currentTime;
+      if (bgmEl) bgmEl.currentTime = currentTime % (bgmEl.duration || 1);
+      updateUI();
+    };
+    durInput.onchange = (e) => { duration = Math.max(1, parseFloat(e.target.value) || 10); scrubber.max = duration; updateUI(); };
+
+    function buildInjectedHtml(rawHtml) {
+      let processed = rawHtml;
+      assetMap.forEach((blobUrl, filename) => { processed = processed.split(`asset://${filename}`).join(blobUrl); });
+      const bridgeScript = `<script>window.HF_FX = window.parent.createHF_FX ? window.parent.createHF_FX() : {};<\/script>`;
+      return processed.includes('<head>') ? processed.replace('<head>', `<head>\n${bridgeScript}`) : bridgeScript + processed;
+    }
+
+    let rawLoadedHtml = '';
+    document.getElementById('htmlInput').onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        stopPlay(); rawLoadedHtml = ev.target.result; dropHint.style.display = 'none';
+        frame.srcdoc = buildInjectedHtml(rawLoadedHtml);
+        frame.onload = () => {
+          const metaDur = frame.contentDocument?.body?.dataset?.duration;
+          if (metaDur && !voiceEl) { duration = parseFloat(metaDur); durInput.value = duration; scrubber.max = duration; }
+          currentTime = 0; updateUI();
+          const b = document.getElementById('badgeHtml'); b.textContent = `HTML: ${file.name}`; b.classList.add('loaded');
+          statusMsg.textContent = `✅ HTML 로드 완료 (${file.name})`;
+        };
+      };
+      reader.readAsText(file, 'UTF-8');
+    };
+
+    async function decodeAudioFile(file) {
+      const tempCtx = new (window.AudioContext || window.webkitAudioContext)();
+      return await tempCtx.decodeAudioData(await file.arrayBuffer());
+    }
+    document.getElementById('voiceInput').onchange = async (e) => {
+      const file = e.target.files[0]; if (!file) return;
+      voiceEl = new Audio(URL.createObjectURL(file)); voiceBuffer = await decodeAudioFile(file);
+      duration = Math.ceil(voiceBuffer.duration); durInput.value = duration; scrubber.max = duration;
+      currentTime = 0; updateUI();
+      const b = document.getElementById('badgeVoice'); b.textContent = `음성: ${duration}초`; b.classList.add('loaded');
+      statusMsg.textContent = `🎙️ 성우 음성 로드 완료 (${file.name})`;
+    };
+    document.getElementById('bgmInput').onchange = async (e) => {
+      const file = e.target.files[0]; if (!file) return;
+      bgmEl = new Audio(URL.createObjectURL(file)); bgmEl.loop = true; bgmBuffer = await decodeAudioFile(file);
+      const b = document.getElementById('badgeBgm'); b.textContent = `BGM: ${file.name.slice(0, 12)}...`; b.classList.add('loaded');
+      statusMsg.textContent = `🎵 BGM 로드 완료`;
+    };
+    function parseSrtTime(str) {
+      const [h, m, rest] = str.trim().split(':'); const [s, ms] = rest.split(',');
+      return parseInt(h) * 3600 + parseInt(m) * 60 + parseInt(s) + parseInt(ms) / 1000;
+    }
+    document.getElementById('srtInput').onchange = (e) => {
+      const file = e.target.files[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const blocks = ev.target.result.replace(/\r/g, '').trim().split('\n\n');
+        srtItems = blocks.map(blk => {
+          const lines = blk.split('\n'); if (lines.length < 3) return null;
+          const [startStr, endStr] = lines[1].split('-->');
+          return { start: parseSrtTime(startStr), end: parseSrtTime(endStr), text: lines.slice(2).join(' ') };
+        }).filter(Boolean);
+        const b = document.getElementById('badgeSrt'); b.textContent = `SRT: ${srtItems.length}문장`; b.classList.add('loaded');
+        updateUI(); statusMsg.textContent = `💬 SRT 자막 ${srtItems.length}개 동기화 완료`;
+      };
+      reader.readAsText(file, 'UTF-8');
+    };
+    function registerAssets(files) {
+      for (const f of files) if (f.type.startsWith('image/')) assetMap.set(f.name, URL.createObjectURL(f));
+      const b = document.getElementById('badgeAsset'); b.textContent = `에셋 ${assetMap.size}개`;
+      if (assetMap.size > 0) b.classList.add('loaded');
+      if (rawLoadedHtml) frame.srcdoc = buildInjectedHtml(rawLoadedHtml);
+      statusMsg.textContent = `🖼️ 이미지 에셋 ${assetMap.size}개 등록 완료`;
+    }
+    document.getElementById('assetInput').onchange = (e) => registerAssets(e.target.files);
+    stageBox.ondragover = (e) => e.preventDefault();
+    stageBox.ondrop = (e) => { e.preventDefault(); registerAssets(e.dataTransfer.files); };
+
+    function mixOfflineAudio(totalSec, sampleRate = 48000) {
+      const length = Math.ceil(totalSec * sampleRate);
+      const outL = new Float32Array(length), outR = new Float32Array(length);
+      const duckEnabled = document.getElementById('duckingToggle').checked;
+      let vL = null, vR = null;
+      if (voiceBuffer) {
+        vL = voiceBuffer.getChannelData(0);
+        vR = voiceBuffer.numberOfChannels > 1 ? voiceBuffer.getChannelData(1) : vL;
+        for (let i = 0; i < Math.min(length, vL.length); i++) { outL[i] += vL[i]; outR[i] += vR[i]; }
+      }
+      if (bgmBuffer) {
+        const bL = bgmBuffer.getChannelData(0), bR = bgmBuffer.numberOfChannels > 1 ? bgmBuffer.getChannelData(1) : bL;
+        let currentGain = 0.4;
+        for (let i = 0; i < length; i++) {
+          let targetGain = 0.4;
+          if (duckEnabled && vL && i < vL.length) targetGain = Math.abs(vL[i]) > 0.025 ? 0.12 : 0.42;
+          currentGain += (targetGain - currentGain) * 0.0015;
+          const idx = i % bL.length;
+          outL[i] = Math.max(-1, Math.min(1, outL[i] + bL[idx] * currentGain));
+          outR[i] = Math.max(-1, Math.min(1, outR[i] + bR[idx] * currentGain));
+        }
+      }
+      return { outL, outR, length, sampleRate };
+    }
+
+    document.getElementById('fastExportBtn').onclick = async () => {
+      if (isRendering) return;
+      if (!window.VideoEncoder || typeof Mp4Muxer === 'undefined') { alert('최신 크롬/엣지를 사용해 주세요.'); return; }
+      const innerCanvas = frame.contentDocument?.querySelector('canvas');
+      if (!innerCanvas) { alert('내부에 <canvas>를 사용하는 AI HTML이 필요합니다.'); return; }
+
+      stopPlay(); isRendering = true;
+      const btn = document.getElementById('fastExportBtn'), progWrap = document.getElementById('progressWrap'), progFill = document.getElementById('progressFill');
+      btn.disabled = true; progWrap.style.display = 'block'; progFill.style.width = '0%';
+      const fps = 30, totalFrames = Math.ceil(duration * fps), hasAudio = Boolean(voiceBuffer || bgmBuffer);
+
+      try {
+        statusMsg.textContent = '⚡ MP4 인코더 초기화 중...';
+        const muxerOptions = { target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: 'avc', width: 1920, height: 1080 }, fastStart: 'in-memory' };
+        if (hasAudio) muxerOptions.audio = { codec: 'aac', numberOfChannels: 2, sampleRate: 48000 };
+        const muxer = new Mp4Muxer.Muxer(muxerOptions);
+
+        const videoEncoder = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: e => console.error(e) });
+        videoEncoder.configure({ codec: 'avc1.640028', width: 1920, height: 1080, bitrate: 8_000_000, framerate: fps });
+
+        if (hasAudio) {
+          const audioEncoder = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: e => console.error(e) });
+          audioEncoder.configure({ codec: 'mp4a.40.2', numberOfChannels: 2, sampleRate: 48000, bitrate: 128_000 });
+          const { outL, outR, length, sampleRate } = mixOfflineAudio(duration, 48000);
+          const chunkSize = 48000;
+          for (let offset = 0; offset < length; offset += chunkSize) {
+            const framesCount = Math.min(chunkSize, length - offset);
+            const planar = new Float32Array(framesCount * 2);
+            planar.set(outL.subarray(offset, offset + framesCount), 0);
+            planar.set(outR.subarray(offset, offset + framesCount), framesCount);
+            const audioData = new AudioData({ format: 'f32-planar', sampleRate, numberOfFrames: framesCount, numberOfChannels: 2, timestamp: Math.round((offset / sampleRate) * 1_000_000), data: planar });
+            audioEncoder.encode(audioData); audioData.close();
+          }
+          await audioEncoder.flush();
+        }
+
+        const startTimeMs = performance.now();
+        for (let f = 0; f < totalFrames; f++) {
+          const t = f / fps; currentTime = t; syncFrame(t);
+          await new Promise(r => setTimeout(r, 0));
+          const videoFrame = new VideoFrame(innerCanvas, { timestamp: Math.round(t * 1_000_000), duration: Math.round((1 / fps) * 1_000_000) });
+          videoEncoder.encode(videoFrame, { keyFrame: f % (fps * 2) === 0 }); videoFrame.close();
+
+          if (f % 15 === 0) {
+            const pct = ((f / totalFrames) * 100).toFixed(1);
+            progFill.style.width = `${pct}%`; scrubber.value = t;
+            timeDisplay.textContent = `${fmtTime(t)} / ${fmtTime(duration)}`;
+            statusMsg.textContent = `⚡ 초고속 MP4 렌더링 중... ${pct}% (${f}/${totalFrames} 프레임)`;
+          }
+        }
+
+        await videoEncoder.flush(); muxer.finalize();
+        const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `hyperframes_ivory_${Date.now()}.mp4`; a.click();
+        progFill.style.width = '100%';
+        statusMsg.textContent = `✅ 완성! 1920×1080 MP4 추출 완료 (소요 시간: ${((performance.now() - startTimeMs) / 1000).toFixed(1)}초)`;
+      } catch (err) {
+        statusMsg.textContent = `❌ 렌더링 오류: ${err.message}`;
+      } finally { isRendering = false; btn.disabled = false; }
+    };
+  </script>
+</body>
+</html>
