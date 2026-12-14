@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <title>Mini HyperFrames Studio PRO - Ivory Editorial & Seaborn/Excel Engine</title>
+  <title>Mini HyperFrames Studio PRO - Complete Motion & Typography Engine</title>
   <script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -109,7 +109,7 @@
     </div>
 
     <div class="group">
-      <span id="badgeFx" class="badge loaded">HF_FX Ivory 내장</span>
+      <span id="badgeFx" class="badge loaded">HF_FX Full Suite (Typo 19 + Num 12)</span>
       <span id="badgeHtml" class="badge">HTML 미로드</span>
       <span id="badgeVoice" class="badge">음성 없음</span>
       <span id="badgeBgm" class="badge">BGM 없음</span>
@@ -123,10 +123,10 @@
     <div id="srtOverlay"></div>
     <div class="drop-hint" id="dropHint">
       <div style="font-size: 42px;">📜</div>
-      <div style="font-size: 18px; color: #1e1b18; font-weight: 800;">HyperFrames Studio PRO (Ivory Editorial Edition)</div>
+      <div style="font-size: 18px; color: #1e1b18; font-weight: 800;">HyperFrames Studio PRO (Ivory Editorial & AE Motion Engine)</div>
       <div style="font-size: 13px; line-height: 1.6;">
-        AI가 만든 HTML 파일을 불러오면 <b>화면전환 5종 + 키네틱 모션 + Seaborn/Excel 차트 8종</b>이 연결됩니다.<br/>
-        요청받은 이미지 파일들을 이 화면에 드래그 앤 드롭하면 <code>asset://파일명</code>으로 자동 합성됩니다.
+        AI HTML을 불러오면 <b>화면전환 5종 + AE 타이포 19종 + 숫자 모션 12종 + 차트 8종</b>이 연결됩니다.<br/>
+        이미지 파일들을 이 화면에 드래그 앤 드롭하면 <code>asset://파일명</code>으로 자동 합성됩니다.
       </div>
     </div>
   </div>
@@ -166,11 +166,15 @@
 
   <script>
     // =========================================================================
-    // [CORE ENGINE] 모션 그래픽 + 화면전환 + Seaborn/Excel 차트 8종 (Ivory 테마 기본 지원)
+    // [CORE ENGINE] 모션 그래픽 + 화면전환 + 차트 8종 + AE 타이포 19종 + 숫자 모션 12종
     // =========================================================================
     function createHF_FX() {
       const clamp = (v, min = 0, max = 1) => Math.min(Math.max(v, min), max);
       const easeOutCubic = t => 1 - Math.pow(1 - clamp(t), 3);
+      const easeOutExpo = t => {
+        t = clamp(t);
+        return t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
+      };
       const easeInOutCubic = t => {
         t = clamp(t);
         return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -185,10 +189,162 @@
         return x - Math.floor(x);
       };
 
-      // 아이보리 에디토리얼 기본 팔레트
+      function formatNumber(num, decimals = 0, useComma = true) {
+        const fixed = Number(num).toFixed(decimals);
+        if (!useComma) return fixed;
+        const parts = fixed.split('.');
+        parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+        return parts.join('.');
+      }
+
+      function drawTrackedText(ctx, text, cx, cy, tracking = 0) {
+        const chars = [...text];
+        const widths = chars.map(ch => ctx.measureText(ch).width + tracking);
+        const totalW = widths.reduce((a, b) => a + b, 0) - tracking;
+        let curX = cx - totalW / 2;
+        ctx.textAlign = 'left';
+        chars.forEach((ch, i) => {
+          ctx.fillText(ch, curX, cy);
+          curX += widths[i];
+        });
+      }
+
+      // ---------------------------------------------------------------------
+      // [Typo 확장 공용 헬퍼] 13~25번 프리셋용 (레이아웃/아웃 처리/블러)
+      // ---------------------------------------------------------------------
+      const easeInCubic = t => Math.pow(clamp(t), 3);
+      const easeOutBounce = t => {
+        t = clamp(t);
+        const n1 = 7.5625, d1 = 2.75;
+        if (t < 1 / d1) return n1 * t * t;
+        if (t < 2 / d1) return n1 * (t -= 1.5 / d1) * t + 0.75;
+        if (t < 2.5 / d1) return n1 * (t -= 2.25 / d1) * t + 0.9375;
+        return n1 * (t -= 2.625 / d1) * t + 0.984375;
+      };
+
+      const TXT_FONT = 'Pretendard, -apple-system, BlinkMacSystemFont, "Malgun Gothic", sans-serif';
+
+      function textOpts(opts, defaults) {
+        return Object.assign({
+          fontSize: 96, fontFamily: TXT_FONT, fontWeight: '700', color: '#1E1B18',
+          maxWidth: 1720, lineHeight: 1.3, align: 'center', startDelay: 0
+        }, defaults || {}, opts || {});
+      }
+
+      // opts.outAt(초, localT 기준)을 주면 그 시점부터 opts.outDuration(기본 0.6초) 동안 사라짐
+      function outProgress(localT, opts) {
+        if (opts.outAt === undefined || opts.outAt === null) return 0;
+        return clamp((localT - opts.outAt) / (opts.outDuration || 0.6));
+      }
+
+      function layoutBlock(ctx, text, maxWidth, lineHeightRatio, fontSize) {
+        const raw = Array.isArray(text) ? text.map(String) : String(text).split('\n');
+        const lines = [];
+        raw.forEach(para => {
+          if (para === '') { lines.push(''); return; }
+          let cur = '';
+          para.split(' ').forEach(w => {
+            if (ctx.measureText(w).width > maxWidth) {
+              [...w].forEach(ch => {
+                const trial = cur + ch;
+                if (ctx.measureText(trial).width <= maxWidth || !cur) cur = trial;
+                else { lines.push(cur); cur = ch; }
+              });
+            } else {
+              const trial = cur ? cur + ' ' + w : w;
+              if (ctx.measureText(trial).width <= maxWidth || !cur) cur = trial;
+              else { lines.push(cur); cur = w; }
+            }
+          });
+          lines.push(cur);
+        });
+        const lh = fontSize * lineHeightRatio;
+        const widths = lines.map(l => ctx.measureText(l).width);
+        return { lines, lh, widths, totalH: lh * lines.length, maxW: Math.max(1, ...widths) };
+      }
+
+      function prepText(ctx, o, text) {
+        ctx.font = `${o.fontWeight} ${o.fontSize}px ${o.fontFamily}`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = o.color;
+        return layoutBlock(ctx, text, o.maxWidth, o.lineHeight, o.fontSize);
+      }
+
+      const lineY = (b, cy, i) => cy - b.totalH / 2 + b.lh * (i + 0.5);
+      function lineX(b, cx, i, align) {
+        if (align === 'left') return cx - b.maxW / 2;
+        if (align === 'right') return cx + b.maxW / 2 - b.widths[i];
+        return cx - b.widths[i] / 2;
+      }
+      function drawStatic(ctx, b, cx, cy, align) {
+        b.lines.forEach((l, i) => ctx.fillText(l, lineX(b, cx, i, align), lineY(b, cy, i)));
+      }
+      function eachChar(ctx, b, cx, cy, align, cb) {
+        let idx = 0;
+        b.lines.forEach((line, i) => {
+          const chars = [...line];
+          const x0 = lineX(b, cx, i, align), y = lineY(b, cy, i);
+          chars.forEach((ch, k) => {
+            if (ch === ' ') return;
+            const x = x0 + ctx.measureText(chars.slice(0, k).join('')).width;
+            cb(ch, x, y, ctx.measureText(ch).width, idx++);
+          });
+        });
+      }
+      function eachWord(ctx, b, cx, cy, align, cb) {
+        let idx = 0;
+        b.lines.forEach((line, i) => {
+          const words = line.split(' ');
+          const x0 = lineX(b, cx, i, align), y = lineY(b, cy, i);
+          words.forEach((w, k) => {
+            if (!w) return;
+            const prefix = k ? words.slice(0, k).join(' ') + ' ' : '';
+            cb(w, x0 + ctx.measureText(prefix).width, y, ctx.measureText(w).width, idx++);
+          });
+        });
+      }
+
+      // 조각(단어/글자) 하나를 효과와 함께 그림. t: 0→1 진행도
+      function drawPiece(ctx, s, x, y, w, t, effect, o, outE) {
+        if (t <= 0) return;
+        const p = easeOutCubic(t);
+        let dy = 0, sc = 1;
+        if (effect === 'pop') sc = 0.3 + 0.7 * easeOutBack(t);
+        else if (effect === 'drop') dy = -(1 - p) * o.fontSize * 0.8;
+        else if (effect === 'fade') dy = 0;
+        else dy = (1 - p) * o.fontSize * 0.5; // rise
+        ctx.save();
+        ctx.globalAlpha *= clamp(t * 2) * (1 - outE);
+        ctx.translate(x + w / 2, y + dy);
+        ctx.scale(sc, sc);
+        ctx.textAlign = 'center';
+        ctx.fillText(s, 0, 0);
+        ctx.restore();
+      }
+
+      // 블러 텍스트 (ctx.filter 미지원 브라우저는 shadowBlur 트릭으로 대체)
+      function fillTextBlur(ctx, s, x, y, blur, color) {
+        if (blur < 0.4) { ctx.fillText(s, x, y); return; }
+        if (typeof ctx.filter === 'string') {
+          ctx.save(); ctx.filter = `blur(${blur.toFixed(1)}px)`; ctx.fillText(s, x, y); ctx.restore();
+          return;
+        }
+        const OFF = 6000;
+        ctx.save();
+        ctx.shadowColor = color; ctx.shadowBlur = blur * 2; ctx.shadowOffsetX = OFF; ctx.shadowOffsetY = 0;
+        ctx.fillText(s, x - OFF, y);
+        ctx.restore();
+      }
+
+      let _wipeCanvas = null;
+      function getWipeCanvas() {
+        if (!_wipeCanvas) { _wipeCanvas = document.createElement('canvas'); _wipeCanvas.width = 1920; _wipeCanvas.height = 1080; }
+        return _wipeCanvas;
+      }
+
       const IVORY_PALETTE = ['#C85A32', '#2A6F56', '#2B4C6F', '#D99B26', '#7C3AED', '#475569'];
 
-      // 차트 공통 배경 패널 & 그리드 (아이보리 테마 최적화)
       function drawChartAxes(ctx, x, y, w, h, yTicks = 5, maxVal = 100, minVal = 0) {
         ctx.save();
         ctx.fillStyle = '#FFFDF9';
@@ -221,7 +377,6 @@
           const b = Math.round(84 + Math.sin(norm * Math.PI) * 110 - norm * 45);
           return `rgb(${r},${g},${b})`;
         }
-        // 아이보리 배경에 어울리는 Warm Cream -> Terracotta Rust 그라데이션
         const r = Math.round(245 - norm * 45);
         const g = Math.round(238 - norm * 148);
         const b = Math.round(224 - norm * 174);
@@ -229,10 +384,10 @@
       }
 
       return {
-        clamp, easeOutCubic, easeInOutCubic, easeOutBack, seededRandom,
+        clamp, easeOutCubic, easeOutExpo, easeInOutCubic, easeOutBack, seededRandom, easeInCubic, easeOutBounce,
 
         // =====================================================================
-        // [A] 키네틱 모션 & 파티클 5종
+        // [A] 키네틱 모션 & 파티클 기본 4종
         // =====================================================================
         kineticTitle(ctx, text, cx, cy, localT, opts = {}) {
           const {
@@ -242,7 +397,6 @@
           } = opts;
 
           ctx.save();
-          // 긴 문장일 경우 가로폭에 맞춰 폰트 크기 자동 보정 (최소 140px 이상 유지)
           let actualSize = fontSize;
           ctx.font = `400 ${actualSize}px ${fontFamily}`;
           const rawWidth = ctx.measureText(text).width;
@@ -335,23 +489,1119 @@
           ctx.restore();
         },
 
+        // =====================================================================
+        // [D] 애프터이펙트(After Effects) 타이포그래피 프리셋 7종
+        // =====================================================================
+        cinematicText(ctx, text, cx, cy, localT, opts = {}) {
+          const {
+            fontSize = 110,
+            fontFamily = '"Noto Serif KR", "Playfair Display", Georgia, serif',
+            color = '#FFFFFF', bgColor = '#0A0A0C', drawBackground = false,
+            letterbox = true, subText = '', duration = 2.5
+          } = opts;
+
+          ctx.save();
+          if (drawBackground) {
+            ctx.fillStyle = bgColor;
+            ctx.fillRect(0, 0, 1920, 1080);
+            const radGrad = ctx.createRadialGradient(cx, cy, 100, cx, cy, 1100);
+            radGrad.addColorStop(0, 'rgba(255,255,255,0.06)');
+            radGrad.addColorStop(1, 'rgba(0,0,0,0.85)');
+            ctx.fillStyle = radGrad;
+            ctx.fillRect(0, 0, 1920, 1080);
+          }
+          if (letterbox) {
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(0, 0, 1920, 115);
+            ctx.fillRect(0, 1080 - 115, 1920, 115);
+          }
+          const alpha = easeOutCubic(localT / 1.1);
+          const scale = 0.94 + 0.08 * clamp(localT / (duration * 1.5));
+          const tracking = 8 + easeOutCubic(localT / duration) * 28;
+
+          ctx.translate(cx, cy);
+          ctx.scale(scale, scale);
+          ctx.globalAlpha = alpha;
+          ctx.font = `700 ${fontSize}px ${fontFamily}`;
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = color;
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+          ctx.shadowBlur = 24;
+          drawTrackedText(ctx, text, 0, subText ? -24 : 0, tracking);
+
+          if (subText) {
+            const subAlpha = easeOutCubic((localT - 0.5) / 1.0);
+            ctx.globalAlpha = alpha * subAlpha * 0.75;
+            ctx.font = `400 ${Math.round(fontSize * 0.28)}px Pretendard, sans-serif`;
+            drawTrackedText(ctx, subText.toUpperCase(), 0, fontSize * 0.68, 12);
+          }
+          ctx.restore();
+        },
+
+        neonText(ctx, text, cx, cy, globalT, opts = {}) {
+          const {
+            fontSize = 135, fontFamily = '"Black Han Sans", "Montserrat", sans-serif',
+            coreColor = '#FFFFFF', glowColor = '#00F5D4', flicker = true, outlineOnly = false
+          } = opts;
+
+          ctx.save();
+          let flickerPower = 1.0;
+          if (flicker) {
+            const n = Math.sin(globalT * 47) * Math.sin(globalT * 19) * Math.cos(globalT * 7);
+            if (n > 0.78) flickerPower = 0.35;
+            else if (n > 0.65) flickerPower = 0.7;
+          }
+          ctx.font = `800 ${fontSize}px ${fontFamily}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+
+          ctx.save();
+          ctx.globalAlpha = 0.55 * flickerPower;
+          ctx.shadowColor = glowColor; ctx.shadowBlur = 65; ctx.fillStyle = glowColor;
+          ctx.fillText(text, cx, cy);
+          ctx.restore();
+
+          ctx.save();
+          ctx.globalAlpha = 0.85 * flickerPower;
+          ctx.shadowColor = glowColor; ctx.shadowBlur = 26; ctx.strokeStyle = glowColor; ctx.lineWidth = 6;
+          ctx.strokeText(text, cx, cy);
+          ctx.restore();
+
+          ctx.save();
+          ctx.globalAlpha = Math.max(0.4, flickerPower);
+          ctx.shadowColor = glowColor; ctx.shadowBlur = 12;
+          if (outlineOnly) {
+            ctx.strokeStyle = coreColor; ctx.lineWidth = 3; ctx.strokeText(text, cx, cy);
+          } else {
+            ctx.fillStyle = coreColor; ctx.fillText(text, cx, cy);
+          }
+          ctx.restore();
+          ctx.restore();
+        },
+
+        metallic3DText(ctx, text, cx, cy, localT, opts = {}) {
+          const {
+            fontSize = 150, fontFamily = '"Black Han Sans", "Impact", sans-serif',
+            metal = 'gold', depth = 14, sweepSpeed = 1.2
+          } = opts;
+
+          const p = easeOutBack(localT / 0.7);
+          const scale = 0.82 + 0.18 * p;
+          const palettes = {
+            gold:   { stops: ['#FFF6CC', '#F5C451', '#8C5811', '#FFE082', '#5C3806'], side: '#4A2D05' },
+            silver: { stops: ['#FFFFFF', '#D1D5DB', '#4B5563', '#F3F4F6', '#374151'], side: '#27272A' },
+            chrome: { stops: ['#FFFFFF', '#93C5FD', '#1E3A8A', '#FDE68A', '#1E293B'], side: '#0F172A' },
+            copper: { stops: ['#FFEDD5', '#EA7C46', '#7C2D12', '#FDBA74', '#431407'], side: '#3B1206' }
+          };
+          const pal = palettes[metal] || palettes.gold;
+
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.scale(scale, scale);
+          ctx.globalAlpha = clamp(localT * 3);
+          ctx.font = `900 ${fontSize}px ${fontFamily}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+
+          ctx.save();
+          ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 32; ctx.shadowOffsetY = depth + 18;
+          ctx.fillStyle = pal.side; ctx.fillText(text, 0, 0);
+          ctx.restore();
+
+          for (let d = depth; d >= 1; d--) {
+            ctx.fillStyle = pal.side;
+            ctx.fillText(text, d * 0.7, d);
+          }
+
+          const grad = ctx.createLinearGradient(0, -fontSize * 0.55, 0, fontSize * 0.55);
+          grad.addColorStop(0.0, pal.stops[0]);
+          grad.addColorStop(0.32, pal.stops[1]);
+          grad.addColorStop(0.52, pal.stops[2]);
+          grad.addColorStop(0.75, pal.stops[3]);
+          grad.addColorStop(1.0, pal.stops[4]);
+
+          ctx.fillStyle = grad; ctx.fillText(text, 0, 0);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)'; ctx.lineWidth = 2.5; ctx.strokeText(text, 0, 0);
+
+          const textW = ctx.measureText(text).width;
+          const sweepPos = ((localT * sweepSpeed) % 2.2) - 0.6;
+          const sx = -textW / 2 + textW * sweepPos;
+          const sweepGrad = ctx.createLinearGradient(sx - 80, -fontSize / 2, sx + 80, fontSize / 2);
+          sweepGrad.addColorStop(0, 'rgba(255,255,255,0)');
+          sweepGrad.addColorStop(0.5, 'rgba(255,255,255,0.75)');
+          sweepGrad.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = sweepGrad; ctx.fillText(text, 0, 0);
+          ctx.restore();
+        },
+
+        digitalHUDText(ctx, text, cx, cy, localT, opts = {}) {
+          const {
+            fontSize = 84, fontFamily = '"JetBrains Mono", "IBM Plex Sans KR", monospace',
+            color = '#10B981', accentColor = '#C85A32', decodeDuration = 1.1, tag = 'SYS.DATA // 2026'
+          } = opts;
+
+          const glyphs = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ#%&$@';
+          const progress = clamp(localT / decodeDuration);
+          const chars = [...text];
+          const revealedCount = Math.floor(chars.length * easeOutCubic(progress));
+
+          const displayStr = chars.map((ch, idx) => {
+            if (ch === ' ') return ' ';
+            if (idx < revealedCount) return ch;
+            const rIdx = Math.floor(seededRandom(idx * 17 + Math.floor(localT * 30)) * glyphs.length);
+            return glyphs[rIdx];
+          }).join('');
+
+          ctx.save();
+          ctx.font = `700 ${fontSize}px ${fontFamily}`;
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+
+          const textW = ctx.measureText(text).width;
+          const boxW = textW + 110, boxH = fontSize + 64, bracketLen = 24;
+          const boxP = easeOutExpo(localT / 0.45);
+
+          ctx.strokeStyle = accentColor; ctx.lineWidth = 4; ctx.globalAlpha = boxP;
+          const hw = (boxW / 2) * boxP, hh = boxH / 2;
+
+          ctx.beginPath();
+          ctx.moveTo(cx - hw + bracketLen, cy - hh); ctx.lineTo(cx - hw, cy - hh);
+          ctx.lineTo(cx - hw, cy + hh); ctx.lineTo(cx - hw + bracketLen, cy + hh);
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(cx + hw - bracketLen, cy - hh); ctx.lineTo(cx + hw, cy - hh);
+          ctx.lineTo(cx + hw, cy + hh); ctx.lineTo(cx + hw - bracketLen, cy + hh);
+          ctx.stroke();
+
+          if (tag) {
+            ctx.fillStyle = accentColor; ctx.font = `600 20px ${fontFamily}`; ctx.textAlign = 'left';
+            ctx.fillText(tag, cx - hw + 10, cy - hh - 16);
+          }
+
+          const cursor = Math.floor(localT * 4) % 2 === 0 ? ' █' : '  ';
+          ctx.fillStyle = color; ctx.font = `700 ${fontSize}px ${fontFamily}`; ctx.textAlign = 'center';
+          ctx.fillText(displayStr + (progress >= 1 ? cursor : ''), cx, cy);
+          ctx.restore();
+        },
+
         glitchText(ctx, text, cx, cy, globalT, opts = {}) {
-          const { fontSize = 96, fontFamily = '"Black Han Sans", Pretendard, sans-serif', intensity = 1.0 } = opts;
+          const {
+            fontSize = 110, fontFamily = '"Black Han Sans", Pretendard, sans-serif',
+            color = '#1E1B18', intensity = 1.0
+          } = opts;
+
           ctx.save();
           ctx.font = `400 ${fontSize}px ${fontFamily}`;
           ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+
           const pulse = Math.sin(globalT * 29) * Math.sin(globalT * 7);
-          const shift = pulse > 0.6 ? (seededRandom(Math.floor(globalT * 60)) - 0.5) * 24 * intensity : 0;
-          if (shift !== 0) {
-            ctx.fillStyle = 'rgba(200, 90, 50, 0.75)'; ctx.fillText(text, cx + shift, cy - 2);
-            ctx.fillStyle = 'rgba(43, 76, 111, 0.75)'; ctx.fillText(text, cx - shift, cy + 2);
+          const isGlitching = pulse > 0.45;
+          const shift = isGlitching ? (seededRandom(Math.floor(globalT * 60)) - 0.5) * 32 * intensity : 0;
+
+          if (isGlitching) {
+            ctx.fillStyle = 'rgba(239, 68, 68, 0.8)'; ctx.fillText(text, cx + shift, cy - 3);
+            ctx.fillStyle = 'rgba(6, 182, 212, 0.8)'; ctx.fillText(text, cx - shift, cy + 3);
           }
-          ctx.fillStyle = '#1E1B18'; ctx.fillText(text, cx, cy);
+          ctx.fillStyle = color; ctx.fillText(text, cx, cy);
+
+          if (isGlitching) {
+            const sliceY = cy - fontSize * 0.4 + seededRandom(Math.floor(globalT * 45)) * (fontSize * 0.7);
+            const sliceH = 14 + seededRandom(Math.floor(globalT * 31)) * 22;
+            const sliceOffset = (seededRandom(Math.floor(globalT * 83)) - 0.5) * 55 * intensity;
+
+            ctx.save();
+            ctx.beginPath(); ctx.rect(0, sliceY, 1920, sliceH); ctx.clip();
+            ctx.fillStyle = color; ctx.fillText(text, cx + sliceOffset, cy);
+            ctx.restore();
+          }
+          ctx.restore();
+        },
+
+        editorialText(ctx, text, cx, cy, localT, opts = {}) {
+          const {
+            kicker = 'FEATURE STORY · ARCHIVE 2026', fontSize = 92,
+            fontFamily = '"Noto Serif KR", "Playfair Display", Georgia, serif',
+            color = '#1E1B18', accentColor = '#C85A32', lineWidth = 960
+          } = opts;
+
+          const lineP = easeInOutCubic(localT / 0.65);
+          const textP = easeOutExpo((localT - 0.15) / 0.75);
+          const kickerP = easeOutCubic((localT - 0.3) / 0.6);
+
+          ctx.save();
+          ctx.strokeStyle = 'rgba(30, 27, 24, 0.28)'; ctx.lineWidth = 1.5;
+          const halfW = (lineWidth / 2) * lineP;
+          const topY = cy - fontSize * 0.95, botY = cy + fontSize * 0.85;
+
+          ctx.beginPath(); ctx.moveTo(cx - halfW, topY); ctx.lineTo(cx + halfW, topY); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(cx - halfW, botY); ctx.lineTo(cx + halfW, botY); ctx.stroke();
+
+          if (kicker) {
+            ctx.save(); ctx.globalAlpha = kickerP; ctx.fillStyle = accentColor;
+            ctx.font = '700 22px "IBM Plex Sans KR", Pretendard, sans-serif'; ctx.textBaseline = 'middle';
+            drawTrackedText(ctx, kicker, cx, topY - 28, 6);
+            ctx.restore();
+          }
+
+          ctx.save();
+          ctx.beginPath(); ctx.rect(cx - lineWidth / 2, topY + 6, lineWidth, botY - topY - 12); ctx.clip();
+          ctx.fillStyle = color; ctx.font = `700 ${fontSize}px ${fontFamily}`;
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(text, cx, cy + (1 - textP) * (fontSize * 1.1));
+          ctx.restore();
+          ctx.restore();
+        },
+
+        minimalText(ctx, text, cx, cy, localT, opts = {}) {
+          const {
+            fontSize = 76, fontWeight = '600',
+            fontFamily = 'Pretendard, -apple-system, BlinkMacSystemFont, sans-serif',
+            color = '#1E1B18', slideY = 24, duration = 0.85
+          } = opts;
+
+          const p = easeOutExpo(localT / duration);
+          ctx.save();
+          ctx.globalAlpha = clamp(localT / (duration * 0.6));
+          ctx.fillStyle = color;
+          ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(text, cx, cy + (1 - p) * slideY);
           ctx.restore();
         },
 
         // =====================================================================
-        // [B] 화면전환 5종 (아이보리 테마 색상 기본값 적용)
+        // [E] 애프터이펙트 숫자 & 카운터 애니메이션 12종
+        // =====================================================================
+
+        // 1. Number Counter: 시작값(0)부터 목표 숫자까지 부드럽게 증가
+        numberCounter(ctx, target, cx, cy, localT, opts = {}) {
+          const {
+            start = 0, duration = 1.6, decimals = 0, useComma = true,
+            prefix = '', suffix = '', fontSize = 140,
+            fontFamily = '"IBM Plex Sans KR", Pretendard, sans-serif',
+            color = '#1E1B18'
+          } = opts;
+
+          const p = easeOutExpo(localT / duration);
+          const current = start + (target - start) * p;
+          const label = `${prefix}${formatNumber(current, decimals, useComma)}${suffix}`;
+
+          ctx.save();
+          ctx.globalAlpha = clamp(localT * 4);
+          ctx.fillStyle = color;
+          ctx.font = `900 ${fontSize}px ${fontFamily}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, cx, cy);
+          ctx.restore();
+        },
+
+        // 2. Count Down: 지정 숫자에서 목표 숫자(기본 0)까지 카운트다운 (1초마다 펄스 반동)
+        countDown(ctx, from = 10, to = 0, cx, cy, localT, opts = {}) {
+          const {
+            stepInterval = 1.0, // 1초에 1씩 감소
+            pulse = true, suffix = '', fontSize = 170,
+            fontFamily = '"Black Han Sans", Pretendard, sans-serif',
+            color = '#C85A32', urgentColor = '#DC2626'
+          } = opts;
+
+          const stepsElapsed = Math.floor(Math.max(0, localT) / stepInterval);
+          const direction = from >= to ? -1 : 1;
+          const totalSteps = Math.abs(from - to);
+          const clampedSteps = Math.min(totalSteps, stepsElapsed);
+          const current = from + direction * clampedSteps;
+
+          // 매 초가 바뀔 때마다 살짝 커졌다가 돌아오는 펄스 모션
+          const subT = (Math.max(0, localT) % stepInterval) / stepInterval;
+          const scale = pulse ? 1 + (1 - easeOutCubic(subT / 0.35)) * 0.22 : 1.0;
+          const isUrgent = Math.abs(current - to) <= 3 && current !== to;
+
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.scale(scale, scale);
+          ctx.fillStyle = isUrgent ? urgentColor : color;
+          ctx.font = `900 ${fontSize}px ${fontFamily}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`${current}${suffix}`, 0, 0);
+          ctx.restore();
+        },
+
+        // 3. Rolling Numbers: 자동차 계기판 릴(Reel)처럼 각 자릿수가 세로 회전하며 변경
+        rollingNumbers(ctx, value, cx, cy, localT, opts = {}) {
+          const {
+            duration = 1.8, digits = null, prefix = '', suffix = '',
+            fontSize = 130, fontFamily = '"JetBrains Mono", "IBM Plex Sans KR", monospace',
+            color = '#1E1B18'
+          } = opts;
+
+          const targetStr = digits
+            ? String(Math.floor(value)).padStart(digits, '0')
+            : formatNumber(Math.floor(value), 0, true);
+          const fullStr = `${prefix}${targetStr}${suffix}`;
+          const chars = [...fullStr];
+
+          ctx.save();
+          ctx.font = `800 ${fontSize}px ${fontFamily}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+
+          const charW = fontSize * 0.64;
+          const lineH = fontSize * 1.15;
+          const totalW = chars.length * charW;
+          const startX = cx - totalW / 2 + charW / 2;
+
+          // 상하 클리핑 마스크 (릴 창문)
+          ctx.beginPath();
+          ctx.rect(cx - totalW / 2 - 20, cy - lineH * 0.55, totalW + 40, lineH * 1.1);
+          ctx.clip();
+
+          chars.forEach((ch, idx) => {
+            const x = startX + idx * charW;
+            if (!/\d/.test(ch)) {
+              ctx.fillStyle = color;
+              ctx.fillText(ch, x, cy);
+              return;
+            }
+            const targetDigit = parseInt(ch, 10);
+            // 오른쪽 자릿수일수록 더 많이 회전
+            const extraSpins = (idx + 1) * 10;
+            const totalTravel = extraSpins + targetDigit;
+            const p = easeInOutCubic(localT / duration);
+            const currentPos = totalTravel * p;
+            const baseIdx = Math.floor(currentPos);
+            const frac = currentPos - baseIdx;
+
+            ctx.fillStyle = color;
+            for (let offset = -1; offset <= 1; offset++) {
+              const d = ((baseIdx + offset) % 10 + 10) % 10;
+              const y = cy + (offset - frac) * lineH;
+              ctx.fillText(String(d), x, y);
+            }
+          });
+          ctx.restore();
+        },
+
+        // 4. Slot Machine Text: 슬롯머신처럼 고속 회전하다가 왼쪽 자릿수부터 순차적으로 찰칵 멈춤
+        slotMachineNumber(ctx, target, cx, cy, localT, opts = {}) {
+          const {
+            duration = 2.0, stagger = 0.22, prefix = '', suffix = '',
+            fontSize = 135, fontFamily = '"Black Han Sans", monospace',
+            color = '#1E1B18', accentColor = '#C85A32'
+          } = opts;
+
+          const fullStr = `${prefix}${typeof target === 'number' ? formatNumber(target, 0, true) : target}${suffix}`;
+          const chars = [...fullStr];
+
+          ctx.save();
+          ctx.font = `900 ${fontSize}px ${fontFamily}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+
+          const charW = fontSize * 0.68;
+          const lineH = fontSize * 1.15;
+          const totalW = chars.length * charW;
+          const startX = cx - totalW / 2 + charW / 2;
+
+          ctx.beginPath();
+          ctx.rect(cx - totalW / 2 - 20, cy - lineH * 0.6, totalW + 40, lineH * 1.2);
+          ctx.clip();
+
+          chars.forEach((ch, idx) => {
+            const x = startX + idx * charW;
+            if (!/\d/.test(ch)) {
+              ctx.fillStyle = accentColor;
+              ctx.fillText(ch, x, cy);
+              return;
+            }
+            const stopTime = Math.max(0.5, duration - (chars.length - 1 - idx) * stagger);
+            const targetDigit = parseInt(ch, 10);
+
+            if (localT >= stopTime) {
+              // 정지 직후 살짝 튕기는 바운스
+              const bounceT = clamp((localT - stopTime) / 0.25);
+              const bounceY = (1 - easeOutBack(bounceT)) * -22;
+              ctx.fillStyle = color;
+              ctx.fillText(ch, x, cy + bounceY);
+            } else {
+              // 고속 회전 블러 느낌
+              const speed = 28;
+              const pos = localT * speed + idx * 3.7;
+              const base = Math.floor(pos);
+              const frac = pos - base;
+              ctx.fillStyle = color;
+              ctx.globalAlpha = 0.85;
+              for (let o = -1; o <= 1; o++) {
+                const d = ((base + o) % 10 + 10) % 10;
+                ctx.fillText(String(d), x, cy + (o - frac) * lineH);
+              }
+              ctx.globalAlpha = 1;
+            }
+          });
+          ctx.restore();
+        },
+
+        // 5. Digital Clock: 디지털 시계(HH:MM:SS 또는 MM:SS) 표현
+        digitalClock(ctx, seconds, cx, cy, opts = {}) {
+          const {
+            showHours = false, showMs = false, blinkColon = true,
+            fontSize = 128, fontFamily = '"JetBrains Mono", "Courier New", monospace',
+            color = '#10B981', bgColor = '#111827', borderColor = '#374151', showPanel = true
+          } = opts;
+
+          const safeSec = Math.max(0, seconds);
+          const hrs = Math.floor(safeSec / 3600);
+          const mins = Math.floor((safeSec % 3600) / 60);
+          const secs = Math.floor(safeSec % 60);
+          const ms = Math.floor((safeSec % 1) * 100);
+
+          const colon = (!blinkColon || Math.floor(safeSec * 2) % 2 === 0) ? ':' : ' ';
+          const hh = String(hrs).padStart(2, '0');
+          const mm = String(mins).padStart(2, '0');
+          const ss = String(secs).padStart(2, '0');
+          const mms = String(ms).padStart(2, '0');
+
+          let timeStr = showHours ? `${hh}${colon}${mm}${colon}${ss}` : `${mm}${colon}${ss}`;
+          if (showMs) timeStr += `.${mms}`;
+
+          ctx.save();
+          ctx.font = `800 ${fontSize}px ${fontFamily}`;
+          const textW = ctx.measureText(timeStr.replace(/ /g, ':')).width;
+
+          if (showPanel) {
+            const padX = 56, padY = 34;
+            ctx.fillStyle = bgColor;
+            ctx.strokeStyle = borderColor;
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.roundRect(cx - textW / 2 - padX, cy - fontSize / 2 - padY, textW + padX * 2, fontSize + padY * 2, 18);
+            ctx.fill();
+            ctx.stroke();
+          }
+
+          ctx.fillStyle = color;
+          ctx.shadowColor = color + '66';
+          ctx.shadowBlur = 18;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(timeStr, cx, cy);
+          ctx.restore();
+        },
+
+        // 6. Odometer: 자동차 기계식 주행거리계 드럼 스타일
+        odometer(ctx, value, cx, cy, localT, opts = {}) {
+          const {
+            digits = 6, duration = 2.0, unit = 'KM',
+            fontSize = 96, fontFamily = '"JetBrains Mono", monospace',
+            drumBg = '#1E1B18', drumText = '#FAF7F0', accentBg = '#C85A32'
+          } = opts;
+
+          const p = easeInOutCubic(localT / duration);
+          const currentVal = value * p;
+          const boxW = fontSize * 0.82;
+          const boxH = fontSize * 1.35;
+          const gap = 8;
+          const totalW = digits * boxW + (digits - 1) * gap;
+          const startX = cx - totalW / 2;
+
+          ctx.save();
+          // 외곽 하우징 프레임
+          ctx.fillStyle = '#292524';
+          ctx.beginPath();
+          ctx.roundRect(startX - 18, cy - boxH / 2 - 16, totalW + 36, boxH + 32, 14);
+          ctx.fill();
+
+          ctx.font = `800 ${fontSize}px ${fontFamily}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+
+          for (let i = 0; i < digits; i++) {
+            const power = Math.pow(10, digits - 1 - i);
+            const rawDigitPos = currentVal / power;
+            const floorDigit = Math.floor(rawDigitPos);
+            const frac = rawDigitPos - floorDigit;
+            // 기계식 오도미터는 끝자리(9->0) 넘어갈 때만 다음 자리가 같이 돌아감
+            const rollFrac = (i === digits - 1) ? frac : (frac > 0.9 ? (frac - 0.9) * 10 : 0);
+
+            const bx = startX + i * (boxW + gap);
+            const by = cy - boxH / 2;
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.roundRect(bx, by, boxW, boxH, 8);
+            ctx.clip();
+
+            // 마지막 소수/단위 자리는 테라코타 포인트 컬러
+            ctx.fillStyle = (i === digits - 1) ? accentBg : drumBg;
+            ctx.fillRect(bx, by, boxW, boxH);
+
+            ctx.fillStyle = drumText;
+            for (let o = -1; o <= 1; o++) {
+              const d = ((floorDigit + o) % 10 + 10) % 10;
+              ctx.fillText(String(d), bx + boxW / 2, cy + (o - rollFrac) * (boxH * 0.88));
+            }
+
+            // 드럼 원통 입체 음영 그라데이션
+            const shade = ctx.createLinearGradient(0, by, 0, by + boxH);
+            shade.addColorStop(0, 'rgba(0,0,0,0.55)');
+            shade.addColorStop(0.25, 'rgba(0,0,0,0)');
+            shade.addColorStop(0.75, 'rgba(0,0,0,0)');
+            shade.addColorStop(1, 'rgba(0,0,0,0.55)');
+            ctx.fillStyle = shade;
+            ctx.fillRect(bx, by, boxW, boxH);
+            ctx.restore();
+          }
+
+          if (unit) {
+            ctx.fillStyle = '#6E655A';
+            ctx.font = `800 ${Math.round(fontSize * 0.36)}px Pretendard, sans-serif`;
+            ctx.textAlign = 'left';
+            ctx.fillText(unit, startX + totalW + 28, cy + boxH * 0.25);
+          }
+          ctx.restore();
+        },
+
+        // 7. Scale Up Numbers: 작은 크기에서 화면을 채울 듯 역동적으로 확대 등장
+        scaleUpNumber(ctx, text, cx, cy, localT, opts = {}) {
+          const {
+            startScale = 0.15, endScale = 1.0, overshoot = true, duration = 0.75,
+            fontSize = 180, fontFamily = '"Black Han Sans", Pretendard, sans-serif',
+            color = '#C85A32'
+          } = opts;
+
+          const p = overshoot ? easeOutBack(localT / duration) : easeOutExpo(localT / duration);
+          const sc = startScale + (endScale - startScale) * p;
+          const alpha = clamp(localT / (duration * 0.35));
+
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.scale(Math.max(0.01, sc), Math.max(0.01, sc));
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = color;
+          ctx.font = `900 ${fontSize}px ${fontFamily}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(String(text), 0, 0);
+          ctx.restore();
+        },
+
+        // 8. Flicker Numbers: 전원이 켜지듯 불규칙하게 깜빡이며 나타나는 숫자
+        flickerNumber(ctx, text, cx, cy, localT, opts = {}) {
+          const {
+            flickerDuration = 0.85, fontSize = 145,
+            fontFamily = '"JetBrains Mono", "Black Han Sans", sans-serif',
+            color = '#1E1B18', glowColor = null
+          } = opts;
+
+          let alpha = 1.0;
+          if (localT < 0) alpha = 0;
+          else if (localT < flickerDuration) {
+            const step = Math.floor(localT * 32);
+            const rnd = seededRandom(step * 19.3);
+            const progress = localT / flickerDuration;
+            alpha = rnd < (0.25 + progress * 0.65) ? 1.0 : 0.12;
+          }
+
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          if (glowColor) {
+            ctx.shadowColor = glowColor;
+            ctx.shadowBlur = 28;
+          }
+          ctx.fillStyle = color;
+          ctx.font = `900 ${fontSize}px ${fontFamily}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(String(text), cx, cy);
+          ctx.restore();
+        },
+
+        // 9. Random Number: 무작위 숫자가 빠르게 바뀌다가 왼쪽부터 차례로 정착
+        randomNumber(ctx, target, cx, cy, localT, opts = {}) {
+          const {
+            duration = 1.4, fontSize = 135,
+            fontFamily = '"JetBrains Mono", "IBM Plex Sans KR", monospace',
+            color = '#1E1B18', scramblingColor = '#C85A32'
+          } = opts;
+
+          const targetStr = typeof target === 'number' ? formatNumber(target, 0, true) : String(target);
+          const chars = [...targetStr];
+          const progress = clamp(localT / duration);
+          const lockedCount = Math.floor(chars.length * easeOutCubic(progress));
+
+          ctx.save();
+          ctx.font = `800 ${fontSize}px ${fontFamily}`;
+          ctx.textBaseline = 'middle';
+
+          const widths = chars.map(ch => ctx.measureText(ch).width + 4);
+          const totalW = widths.reduce((a, b) => a + b, 0);
+          let curX = cx - totalW / 2;
+
+          chars.forEach((ch, idx) => {
+            const isLocked = idx < lockedCount || !/\d/.test(ch);
+            const displayCh = isLocked
+              ? ch
+              : String(Math.floor(seededRandom(idx * 31 + Math.floor(localT * 35)) * 10));
+
+            ctx.fillStyle = isLocked ? color : scramblingColor;
+            ctx.textAlign = 'center';
+            ctx.fillText(displayCh, curX + widths[idx] / 2, cy);
+            curX += widths[idx];
+          });
+          ctx.restore();
+        },
+
+        // 10. Percentage Counter: 0%에서 목표 %까지 증가 (+ 선택적 게이지 바)
+        percentageCounter(ctx, targetPct = 100, cx, cy, localT, opts = {}) {
+          const {
+            startPct = 0, duration = 1.6, decimals = 0,
+            fontSize = 145, fontFamily = '"IBM Plex Sans KR", Pretendard, sans-serif',
+            color = '#1E1B18', accentColor = '#2A6F56', showBar = true, barWidth = 640
+          } = opts;
+
+          const p = easeOutCubic(localT / duration);
+          const current = startPct + (targetPct - startPct) * p;
+          const label = `${formatNumber(current, decimals, false)}%`;
+
+          ctx.save();
+          ctx.fillStyle = color;
+          ctx.font = `900 ${fontSize}px ${fontFamily}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, cx, showBar ? cy - 28 : cy);
+
+          if (showBar) {
+            const barH = 18;
+            const bx = cx - barWidth / 2;
+            const by = cy + fontSize * 0.48;
+            ctx.fillStyle = 'rgba(110, 101, 90, 0.2)';
+            ctx.beginPath(); ctx.roundRect(bx, by, barWidth, barH, 9); ctx.fill();
+
+            ctx.fillStyle = accentColor;
+            ctx.beginPath(); ctx.roundRect(bx, by, barWidth * clamp(current / 100), barH, 9); ctx.fill();
+          }
+          ctx.restore();
+        },
+
+        // 11. Currency Counter: 화폐 기호 및 천 단위 콤마가 결합된 금액 카운터
+        currencyCounter(ctx, amount, cx, cy, localT, opts = {}) {
+          const {
+            startAmount = 0, duration = 1.8, symbol = '₩', suffix = '',
+            decimals = 0, fontSize = 132,
+            fontFamily = '"IBM Plex Sans KR", Pretendard, sans-serif',
+            color = '#1E1B18', symbolColor = '#C85A32'
+          } = opts;
+
+          const p = easeOutExpo(localT / duration);
+          const current = startAmount + (amount - startAmount) * p;
+          const numText = `${formatNumber(current, decimals, true)}${suffix}`;
+
+          ctx.save();
+          ctx.font = `900 ${fontSize}px ${fontFamily}`;
+          ctx.textBaseline = 'middle';
+
+          const symW = symbol ? ctx.measureText(symbol + ' ').width : 0;
+          const numW = ctx.measureText(numText).width;
+          const startX = cx - (symW + numW) / 2;
+
+          ctx.textAlign = 'left';
+          if (symbol) {
+            ctx.fillStyle = symbolColor;
+            ctx.fillText(symbol, startX, cy);
+          }
+          ctx.fillStyle = color;
+          ctx.fillText(numText, startX + symW, cy);
+          ctx.restore();
+        },
+
+        // 12. 3D Number Rotation: 3D Y축/X축 원근 회전 + 입체 두께(Extrusion) 효과
+        number3DRotation(ctx, text, cx, cy, localT, opts = {}) {
+          const {
+            rotations = 1, duration = 1.5, depth = 12,
+            fontSize = 165, fontFamily = '"Black Han Sans", Pretendard, sans-serif',
+            frontColor = '#C85A32', sideColor = '#6B2A14', backColor = '#2B4C6F'
+          } = opts;
+
+          const p = easeOutBack(localT / duration);
+          // 0 -> rotations * 2π (정면 안착)
+          const angle = (1 - p) * Math.PI * 2 * rotations;
+          const cosA = Math.cos(angle);
+          const sinA = Math.sin(angle);
+          const isBackFace = cosA < 0;
+
+          ctx.save();
+          ctx.translate(cx, cy);
+          // 3D 원근 투영 근사 (Y축 회전 시 수평 스케일 + 수직 기울기)
+          ctx.transform(Math.max(0.04, Math.abs(cosA)), sinA * 0.14, 0, 1, 0, 0);
+
+          ctx.font = `900 ${fontSize}px ${fontFamily}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+
+          // 3D 측면 두께 레이어
+          const dir = sinA >= 0 ? 1 : -1;
+          ctx.fillStyle = sideColor;
+          for (let d = depth; d >= 1; d--) {
+            ctx.fillText(String(text), d * 1.4 * dir, d * 0.35);
+          }
+
+          // 앞면 / 뒷면 렌더링
+          ctx.fillStyle = isBackFace ? backColor : frontColor;
+          ctx.fillText(String(text), 0, 0);
+
+          // 빛 반사 하이라이트
+          ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+          ctx.lineWidth = 2;
+          ctx.strokeText(String(text), 0, 0);
+          ctx.restore();
+        },
+
+        // =====================================================================
+        // [F] 애프터이펙트 타이포 확장 프리셋 12종 (13~22, 24, 25번 / 23번은 glitchText)
+        //  공통 옵션: fontSize, fontFamily, fontWeight, color, maxWidth, align('center'|'left'|'right'),
+        //             startDelay(초), outAt(초: 이 시점부터 사라짐), outDuration(초)
+        //  text 는 문자열('\n' 줄바꿈 가능) 또는 문자열 배열(줄 단위)
+        // =====================================================================
+
+        // 13. Typewriter: 타자기로 글자가 하나씩 입력 (깜빡이는 커서)
+        //  opts: speed(초당 글자수 14), cursor(true), cursorColor, align(기본 'left')
+        typewriter(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, {
+            fontSize: 72, fontWeight: '600', align: 'left',
+            fontFamily: '"JetBrains Mono", "IBM Plex Sans KR", monospace'
+          });
+          const { speed = 14, startDelay = 0.2, cursor = true } = o;
+          const cursorColor = o.cursorColor || o.color;
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          const total = b.lines.reduce((a, l) => a + [...l].length, 0);
+          const typed = Math.min(total, Math.max(0, Math.floor((localT - startDelay) * speed)));
+          ctx.globalAlpha *= 1 - easeInOutCubic(outProgress(localT, o));
+
+          let remaining = typed, placed = false, curX = 0, curY = 0;
+          b.lines.forEach((line, i) => {
+            const chars = [...line];
+            const n = Math.min(chars.length, remaining);
+            const x = lineX(b, cx, i, o.align), y = lineY(b, cy, i);
+            const shown = chars.slice(0, n).join('');
+            if (n > 0) ctx.fillText(shown, x, y);
+            if (!placed && remaining <= chars.length) {
+              curX = x + ctx.measureText(shown).width; curY = y; placed = true;
+            }
+            remaining -= chars.length;
+          });
+          if (cursor) {
+            const typing = typed < total && localT >= startDelay;
+            const on = typing || Math.floor(localT * 2) % 2 === 0;
+            if (on) {
+              ctx.fillStyle = cursorColor;
+              ctx.fillRect(curX + 3, curY - o.fontSize * 0.5, Math.max(3, o.fontSize * 0.07), o.fontSize);
+            }
+          }
+          ctx.restore();
+        },
+
+        // 14. Fade In / Out: 글자가 서서히 나타나고 사라짐
+        //  opts: inDuration(0.8), hold(1.4), outDuration(0.8), out(false면 사라지지 않음)
+        fadeInOut(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 96 });
+          const inDur = o.inDuration ?? 0.8, hold = o.hold ?? 1.4, outDur = o.outDuration ?? 0.8;
+          const a = easeInOutCubic((localT - o.startDelay) / inDur) *
+                    (o.out === false ? 1 : 1 - easeInOutCubic((localT - o.startDelay - inDur - hold) / outDur));
+          if (a <= 0) return;
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          ctx.globalAlpha *= a;
+          drawStatic(ctx, b, cx, cy, o.align);
+          ctx.restore();
+        },
+
+        // 15. Slide In / Out: 글자가 좌우 또는 위아래로 이동하며 등장/퇴장
+        //  opts: from('left'|'right'|'up'|'down', 기본 'left'), to(기본 from 의 반대), distance(260),
+        //        inDuration(0.8), hold(1.4), outDuration(0.7), out(false면 퇴장 없음)
+        slideInOut(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 96 });
+          const vec = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+          const opposite = { left: 'right', right: 'left', up: 'down', down: 'up' };
+          const from = vec[o.from] ? o.from : 'left';
+          const to = vec[o.to] ? o.to : opposite[from];
+          const dist = o.distance ?? 260;
+          const inDur = o.inDuration ?? 0.8, hold = o.hold ?? 1.4, outDur = o.outDuration ?? 0.7;
+
+          const inP = easeOutExpo((localT - o.startDelay) / inDur);
+          const outP = o.out === false ? 0 : easeInCubic((localT - o.startDelay - inDur - hold) / outDur);
+          if (inP <= 0 || outP >= 1) return;
+          const dx = vec[from][0] * dist * (1 - inP) + vec[to][0] * dist * outP;
+          const dy = vec[from][1] * dist * (1 - inP) + vec[to][1] * dist * outP;
+
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          ctx.globalAlpha *= clamp(inP * 1.4) * (1 - outP);
+          drawStatic(ctx, b, cx + dx, cy + dy, o.align);
+          ctx.restore();
+        },
+
+        // 16. Scale Reveal: 글자가 확대되면서 등장
+        //  opts: fromScale(0.2), duration(0.85), bounce(true: 살짝 튕기며 안착)
+        scaleReveal(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 120, fontWeight: '800' });
+          const dur = o.duration ?? 0.85, from = o.fromScale ?? 0.2;
+          const t = (localT - o.startDelay) / dur;
+          if (t <= 0) return;
+          const p = o.bounce === false ? easeOutExpo(t) : easeOutBack(t);
+          const outE = easeInOutCubic(outProgress(localT, o));
+          const sc = (from + (1 - from) * p) * (1 + 0.12 * outE);
+
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          ctx.translate(cx, cy);
+          ctx.scale(sc, sc);
+          ctx.globalAlpha *= clamp(t * 2.2) * (1 - outE);
+          drawStatic(ctx, b, 0, 0, o.align);
+          ctx.restore();
+        },
+
+        // 17. Tracking Animation: 글자 사이 간격이 벌어지거나 좁아짐 (한 줄)
+        //  opts: mode('contract' 넓음→좁음 | 'expand' 좁음→넓음), trackFrom, trackTo(px), duration(1.6)
+        trackingAnimation(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 100, fontWeight: '700' });
+          const mode = o.mode === 'expand' ? 'expand' : 'contract';
+          const dur = o.duration ?? 1.6;
+          const from = o.trackFrom ?? (mode === 'expand' ? -o.fontSize * 0.04 : o.fontSize * 0.9);
+          const to = o.trackTo ?? (mode === 'expand' ? o.fontSize * 0.5 : o.fontSize * 0.04);
+          const t = (localT - o.startDelay) / dur;
+          if (t <= 0) return;
+          const track = from + (to - from) * easeOutCubic(t);
+          const outE = easeInOutCubic(outProgress(localT, o));
+
+          ctx.save();
+          const line = String(Array.isArray(text) ? text.join(' ') : text).replace(/\n/g, ' ');
+          ctx.font = `${o.fontWeight} ${o.fontSize}px ${o.fontFamily}`;
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = o.color;
+          const chars = [...line];
+          const totalW = chars.reduce((a, ch) => a + ctx.measureText(ch).width, 0) + track * (chars.length - 1);
+          const fit = totalW > o.maxWidth ? o.maxWidth / totalW : 1;
+          ctx.translate(cx, cy);
+          ctx.scale(fit, fit);
+          ctx.globalAlpha *= clamp(t / 0.45) * (1 - outE);
+          drawTrackedText(ctx, line, 0, 0, track);
+          ctx.restore();
+        },
+
+        // 18. Word by Word: 단어 단위로 등장
+        //  opts: stagger(0.22), wordDuration(0.5), effect('rise'|'fade'|'pop'|'drop')
+        wordByWord(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 88 });
+          const stagger = o.stagger ?? 0.22, dur = o.wordDuration ?? 0.5, effect = o.effect || 'rise';
+          const outE = easeInOutCubic(outProgress(localT, o));
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          eachWord(ctx, b, cx, cy, o.align, (w, x, y, ww, idx) => {
+            drawPiece(ctx, w, x, y, ww, (localT - o.startDelay - idx * stagger) / dur, effect, o, outE);
+          });
+          ctx.restore();
+        },
+
+        // 19. Character by Character: 글자 하나씩 등장
+        //  opts: stagger(0.05), charDuration(0.4), effect('rise'|'fade'|'pop'|'drop')
+        charByChar(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 96 });
+          const stagger = o.stagger ?? 0.05, dur = o.charDuration ?? 0.4, effect = o.effect || 'rise';
+          const outE = easeInOutCubic(outProgress(localT, o));
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          eachChar(ctx, b, cx, cy, o.align, (ch, x, y, w, idx) => {
+            drawPiece(ctx, ch, x, y, w, (localT - o.startDelay - idx * stagger) / dur, effect, o, outE);
+          });
+          ctx.restore();
+        },
+
+        // 20. Line by Line: 문장/줄 단위로 등장
+        //  text: '\n' 으로 줄 구분 (없으면 문장부호 . ! ? 。 기준 자동 분할)
+        //  opts: stagger(0.45), lineDuration(0.7), effect('mask'|'rise'|'fade')
+        lineByLine(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 72, fontWeight: '600' });
+          const stagger = o.stagger ?? 0.45, dur = o.lineDuration ?? 0.7, effect = o.effect || 'mask';
+          let src = text;
+          if (!Array.isArray(text) && !String(text).includes('\n')) {
+            const parts = String(text).match(/[^.!?。！？]+[.!?。！？]*/g);
+            if (parts && parts.length > 1) src = parts.map(s => s.trim()).filter(Boolean);
+          }
+          const outE = easeInOutCubic(outProgress(localT, o));
+          ctx.save();
+          const b = prepText(ctx, o, src);
+          b.lines.forEach((line, i) => {
+            const t = (localT - o.startDelay - i * stagger) / dur;
+            if (t <= 0) return;
+            const p = easeOutExpo(t);
+            const x = lineX(b, cx, i, o.align), y = lineY(b, cy, i);
+            ctx.save();
+            ctx.globalAlpha *= (1 - outE);
+            if (effect === 'mask') {
+              ctx.beginPath();
+              ctx.rect(cx - o.maxWidth / 2 - 30, y - b.lh / 2, o.maxWidth + 60, b.lh);
+              ctx.clip();
+              ctx.fillText(line, x, y + (1 - p) * b.lh * 0.95);
+            } else if (effect === 'fade') {
+              ctx.globalAlpha *= clamp(t * 1.6);
+              ctx.fillText(line, x, y);
+            } else {
+              ctx.globalAlpha *= clamp(t * 2);
+              ctx.fillText(line, x, y + (1 - p) * o.fontSize * 0.6);
+            }
+            ctx.restore();
+          });
+          ctx.restore();
+        },
+
+        // 21. Text Mask Reveal: 마스크(틈/원/마름모/블라인드)를 통해 글자가 나타남
+        //  opts: shape('slit'|'circle'|'diamond'|'blinds'), duration(1.0), count(blinds 개수 8),
+        //        edgeColor(slit 가장자리 선 색, null이면 없음)
+        textMaskReveal(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 120, fontWeight: '800' });
+          const dur = o.duration ?? 1.0, shape = o.shape || 'slit';
+          const outP = easeInOutCubic(outProgress(localT, o));
+          const p = easeInOutCubic((localT - o.startDelay) / dur) * (1 - outP);
+          if (p <= 0) return;
+
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          const x0 = cx - b.maxW / 2 - 24, y0 = cy - b.totalH / 2 - 14;
+          const w = b.maxW + 48, h = b.totalH + 28;
+
+          ctx.save();
+          ctx.beginPath();
+          if (shape === 'circle') {
+            ctx.arc(cx, cy, Math.hypot(w, h) / 2 * p, 0, Math.PI * 2);
+          } else if (shape === 'diamond') {
+            const R = (w / 2 + h / 2) * p;
+            ctx.moveTo(cx, cy - R); ctx.lineTo(cx + R, cy); ctx.lineTo(cx, cy + R); ctx.lineTo(cx - R, cy); ctx.closePath();
+          } else if (shape === 'blinds') {
+            const n = o.count ?? 8, bw = w / n;
+            for (let i = 0; i < n; i++) ctx.rect(x0 + i * bw, y0, bw * p, h);
+          } else {
+            const hh = (h / 2) * p;
+            ctx.rect(x0, cy - hh, w, hh * 2);
+          }
+          ctx.clip();
+          drawStatic(ctx, b, cx, cy, o.align);
+          ctx.restore();
+
+          if (shape === 'slit' && o.edgeColor !== null) {
+            const hh = (h / 2) * p;
+            ctx.strokeStyle = o.edgeColor || '#C85A32'; ctx.lineWidth = 3;
+            ctx.globalAlpha *= 1 - clamp((p - 0.85) / 0.15);
+            ctx.beginPath();
+            ctx.moveTo(x0, cy - hh); ctx.lineTo(x0 + w, cy - hh);
+            ctx.moveTo(x0, cy + hh); ctx.lineTo(x0 + w, cy + hh);
+            ctx.stroke();
+          }
+          ctx.restore();
+        },
+
+        // 22. Text Wipe: 글자가 특정 방향으로 쓸리듯 드러남 (부드러운 경계)
+        //  opts: direction('right'|'left'|'down'|'up', 기본 'right'), feather(경계 부드러움 px, 기본 120),
+        //        duration(0.9). outAt 을 주면 같은 방향으로 지워짐
+        textWipe(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 110, fontWeight: '800' });
+          const dur = o.duration ?? 0.9, dir = o.direction || 'right';
+          const f = Math.max(0, o.feather ?? 120);
+          const inP = easeInOutCubic((localT - o.startDelay) / dur);
+          const outP = easeInOutCubic(outProgress(localT, o));
+          if (inP <= 0 || outP >= 1) return;
+
+          const off = getWipeCanvas(), octx = off.getContext('2d');
+          octx.setTransform(1, 0, 0, 1, 0, 0);
+          octx.globalCompositeOperation = 'source-over';
+          octx.globalAlpha = 1;
+          octx.clearRect(0, 0, 1920, 1080);
+          const b = prepText(octx, o, text);
+          drawStatic(octx, b, cx, cy, o.align);
+
+          const x0 = cx - b.maxW / 2, x1 = cx + b.maxW / 2;
+          const y0 = cy - b.totalH / 2, y1 = cy + b.totalH / 2;
+          const horiz = dir === 'right' || dir === 'left';
+          const len = horiz ? (x1 - x0) : (y1 - y0);
+          const T = len + 2 * f;
+          let g;
+          if (dir === 'right') g = octx.createLinearGradient(x0 - f, 0, x1 + f, 0);
+          else if (dir === 'left') g = octx.createLinearGradient(x1 + f, 0, x0 - f, 0);
+          else if (dir === 'down') g = octx.createLinearGradient(0, y0 - f, 0, y1 + f);
+          else g = octx.createLinearGradient(0, y1 + f, 0, y0 - f);
+
+          const applyMask = (progress, revealing) => {
+            const r0 = ((len + f) * progress) / T, r1 = Math.min(1, r0 + f / T);
+            const A = 'rgba(0,0,0,1)', Z = 'rgba(0,0,0,0)';
+            const gg = g;
+            const first = revealing ? A : Z, second = revealing ? Z : A;
+            gg.addColorStop(0, first); gg.addColorStop(Math.min(1, r0), first);
+            gg.addColorStop(r1, second); gg.addColorStop(1, second);
+            octx.globalCompositeOperation = 'destination-in';
+            octx.fillStyle = gg;
+            octx.fillRect(0, 0, 1920, 1080);
+            octx.globalCompositeOperation = 'source-over';
+          };
+          if (inP < 1) applyMask(inP, true);
+          if (outP > 0) {
+            // 아웃 마스크는 새 그라디언트가 필요
+            if (dir === 'right') g = octx.createLinearGradient(x0 - f, 0, x1 + f, 0);
+            else if (dir === 'left') g = octx.createLinearGradient(x1 + f, 0, x0 - f, 0);
+            else if (dir === 'down') g = octx.createLinearGradient(0, y0 - f, 0, y1 + f);
+            else g = octx.createLinearGradient(0, y1 + f, 0, y0 - f);
+            applyMask(outP, false);
+          }
+          ctx.drawImage(off, 0, 0);
+        },
+
+        // 24. Blur Text Reveal: 흐릿한 글자가 선명해짐
+        //  opts: maxBlur(28px), duration(1.1)
+        blurTextReveal(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 110, fontWeight: '800' });
+          const dur = o.duration ?? 1.1, maxBlur = o.maxBlur ?? 28;
+          const t = (localT - o.startDelay) / dur;
+          if (t <= 0) return;
+          const p = easeOutCubic(t);
+          const outE = easeInOutCubic(outProgress(localT, o));
+          const blur = maxBlur * (1 - p) + maxBlur * outE;
+          const sc = 1 + 0.06 * (1 - p) + 0.04 * outE;
+
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          ctx.translate(cx, cy);
+          ctx.scale(sc, sc);
+          ctx.globalAlpha *= clamp(t * 1.6) * (1 - outE);
+          b.lines.forEach((l, i) => fillTextBlur(ctx, l, lineX(b, 0, i, o.align), lineY(b, 0, i), blur, o.color));
+          ctx.restore();
+        },
+
+        // 25. Bounce Text: 글자가 위에서 떨어져 튀어 오르듯 등장 (착지 시 찌그러짐)
+        //  opts: stagger(0.07), charDuration(0.9), dropHeight(300)
+        bounceText(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 120, fontWeight: '900' });
+          const stagger = o.stagger ?? 0.07, dur = o.charDuration ?? 0.9, dropH = o.dropHeight ?? 300;
+          const outE = easeInOutCubic(outProgress(localT, o));
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          eachChar(ctx, b, cx, cy, o.align, (ch, x, y, w, idx) => {
+            const t = (localT - o.startDelay - idx * stagger) / dur;
+            if (t <= 0) return;
+            const ground = 1 - easeOutBounce(t);          // 0 = 바닥
+            const squash = clamp(1 - ground * 8) * (1 - clamp(t)) * 0.25;
+            ctx.save();
+            ctx.globalAlpha *= clamp(t * 6) * (1 - outE);
+            const baseY = y + o.fontSize * 0.35;
+            ctx.translate(x + w / 2, baseY - ground * dropH);
+            ctx.scale(1 + squash * 0.5, 1 - squash);
+            ctx.textAlign = 'center';
+            ctx.fillText(ch, 0, -o.fontSize * 0.35);
+            ctx.restore();
+          });
+          ctx.restore();
+        },
+
+        // =====================================================================
+        // [B] 화면전환 5종
         // =====================================================================
         wipe(ctx, progress, mode = 'out', color = '#C85A32') {
           const p = easeInOutCubic(progress);
@@ -429,7 +1679,7 @@
         },
 
         // =====================================================================
-        // [C] 엑셀(Excel) & Seaborn 시각화 차트 8종 (아이보리 에디토리얼 톤)
+        // [C] 엑셀(Excel) & Seaborn 시각화 차트 8종
         // =====================================================================
         barChart(ctx, opts = {}) {
           const { x = 220, y = 290, w = 1480, h = 490, items = [], progress = 1, unit = '', maxVal = null } = opts;
