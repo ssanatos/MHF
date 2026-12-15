@@ -109,7 +109,7 @@
     </div>
 
     <div class="group">
-      <span id="badgeFx" class="badge loaded">HF_FX Full Suite (Typo 19 + Num 12)</span>
+      <span id="badgeFx" class="badge loaded">HF_FX Full Suite (Typo 37 + Num 12 + Icon 77)</span>
       <span id="badgeHtml" class="badge">HTML 미로드</span>
       <span id="badgeVoice" class="badge">음성 없음</span>
       <span id="badgeBgm" class="badge">BGM 없음</span>
@@ -125,7 +125,7 @@
       <div style="font-size: 42px;">📜</div>
       <div style="font-size: 18px; color: #1e1b18; font-weight: 800;">HyperFrames Studio PRO (Ivory Editorial & AE Motion Engine)</div>
       <div style="font-size: 13px; line-height: 1.6;">
-        AI HTML을 불러오면 <b>화면전환 5종 + AE 타이포 19종 + 숫자 모션 12종 + 차트 8종</b>이 연결됩니다.<br/>
+        AI HTML을 불러오면 <b>화면전환 5종 + AE 타이포 37종 + 아이콘 77종 + 숫자 모션 12종 + 차트 8종</b>이 연결됩니다.<br/>
         이미지 파일들을 이 화면에 드래그 앤 드롭하면 <code>asset://파일명</code>으로 자동 합성됩니다.
       </div>
     </div>
@@ -166,7 +166,7 @@
 
   <script>
     // =========================================================================
-    // [CORE ENGINE] 모션 그래픽 + 화면전환 + 차트 8종 + AE 타이포 19종 + 숫자 모션 12종
+    // [CORE ENGINE] 모션 그래픽 + 화면전환 + 차트 8종 + AE 타이포 37종 + 아이콘 77종 + 숫자 모션 12종
     // =========================================================================
     function createHF_FX() {
       const clamp = (v, min = 0, max = 1) => Math.min(Math.max(v, min), max);
@@ -343,6 +343,223 @@
         return _wipeCanvas;
       }
 
+      // ---------------------------------------------------------------------
+      // [Typo 확장 2 공용 헬퍼] 26~38번 프리셋용
+      // ---------------------------------------------------------------------
+      const easeOutElastic = t => {
+        t = clamp(t);
+        if (t === 0 || t === 1) return t;
+        return Math.pow(2, -10 * t) * Math.sin((t * 10 - 0.75) * (2 * Math.PI) / 3) + 1;
+      };
+
+      function mixColor(a, b, t) {
+        const parse = h => {
+          if (typeof h !== 'string' || h[0] !== '#') return null;
+          h = h.slice(1);
+          if (h.length === 3) h = h.split('').map(c => c + c).join('');
+          const n = parseInt(h, 16);
+          return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+        };
+        const A = parse(a), B = parse(b);
+        if (!A || !B) return a;
+        return `rgb(${Math.round(A[0] + (B[0] - A[0]) * t)},${Math.round(A[1] + (B[1] - A[1]) * t)},${Math.round(A[2] + (B[2] - A[2]) * t)})`;
+      }
+
+      let _liquidCanvas = null;
+      function getLiquidCanvas() {
+        if (!_liquidCanvas) { _liquidCanvas = document.createElement('canvas'); _liquidCanvas.width = 1920; _liquidCanvas.height = 1080; }
+        return _liquidCanvas;
+      }
+
+      // 글자 픽셀을 샘플링해 입자 좌표(중심 기준 상대좌표)로 캐시
+      const _particleCache = new Map();
+      function getTextParticles(text, o, gap) {
+        const key = [Array.isArray(text) ? text.join('\n') : text, o.fontSize, o.fontWeight, o.fontFamily, o.maxWidth, o.align, o.lineHeight, gap].join('|');
+        if (_particleCache.has(key)) return _particleCache.get(key);
+        if (_particleCache.size > 24) _particleCache.clear();
+
+        const c = document.createElement('canvas');
+        c.width = 1920; c.height = 1080;
+        let sctx = c.getContext('2d', { willReadFrequently: true });
+        let b = prepText(sctx, o, text);
+        const w = Math.max(8, Math.ceil(b.maxW + 80)), h = Math.max(8, Math.ceil(b.totalH + 80));
+        c.width = w; c.height = h;
+        sctx = c.getContext('2d', { willReadFrequently: true });
+        b = prepText(sctx, o, text);
+        sctx.fillStyle = '#000';
+        drawStatic(sctx, b, w / 2, h / 2, o.align);
+        const data = sctx.getImageData(0, 0, w, h).data;
+
+        let step = gap, pts = [];
+        for (let iter = 0; iter < 5; iter++) {
+          pts = [];
+          for (let y = 0; y < h; y += step) {
+            for (let x = 0; x < w; x += step) {
+              if (data[(Math.floor(y) * w + Math.floor(x)) * 4 + 3] > 110) {
+                pts.push({ x: x - w / 2 + step / 2, y: y - h / 2 + step / 2 });
+              }
+            }
+          }
+          if (pts.length <= 9000) break;
+          step *= 1.3;
+        }
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        pts.forEach(q => { minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x); minY = Math.min(minY, q.y); maxY = Math.max(maxY, q.y); });
+        const entry = { pts, step, minX, maxX, minY, maxY };
+        _particleCache.set(key, entry);
+        return entry;
+      }
+
+      // 경로(원/호/사인파/나선/사용자 지정 점)를 호 길이 테이블로 변환
+      function buildTextPath(o, cx, cy) {
+        const shape = o.path || 'circle';
+        const N = 240;
+        let pts = [], closed = false;
+        if (Array.isArray(shape)) {
+          pts = shape.map(q => Array.isArray(q) ? q : [q.x, q.y]);
+          closed = !!o.closed;
+        } else if (shape === 'arc') {
+          const R = o.radius ?? 520, ccy = cy + R * 0.55;
+          for (let i = 0; i <= N; i++) { const th = Math.PI + Math.PI * i / N; pts.push([cx + R * Math.cos(th), ccy + R * Math.sin(th)]); }
+        } else if (shape === 'sine') {
+          const amp = o.amplitude ?? 140, half = o.width ?? 1600;
+          for (let i = 0; i <= N; i++) { const u = i / N; pts.push([cx - half / 2 + half * u, cy + Math.sin(u * Math.PI * 4) * amp]); }
+        } else if (shape === 'spiral') {
+          const turns = o.turns ?? 2.2;
+          for (let i = 0; i <= N; i++) { const u = i / N, r = 80 + 340 * u, th = -Math.PI / 2 + u * turns * Math.PI * 2; pts.push([cx + r * Math.cos(th), cy + r * Math.sin(th)]); }
+        } else {
+          const R = o.radius ?? 380;
+          for (let i = 0; i <= N; i++) { const th = -Math.PI / 2 + Math.PI * 2 * i / N; pts.push([cx + R * Math.cos(th), cy + R * Math.sin(th)]); }
+          closed = true;
+        }
+        const cum = [0];
+        for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+        const total = cum[cum.length - 1] || 1;
+        const at = s => {
+          s = closed ? ((s % total) + total) % total : clamp(s, 0, total);
+          let k = 1;
+          while (k < cum.length - 1 && cum[k] < s) k++;
+          const seg = (cum[k] - cum[k - 1]) || 1, u = (s - cum[k - 1]) / seg;
+          return [pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * u, pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * u];
+        };
+        return { pts, total, closed, at };
+      }
+
+      // ---------------------------------------------------------------------
+      // [Icon 라이브러리] 단위 좌표계(-1~1) 벡터 아이콘 — 외부 이미지 불필요
+      // ---------------------------------------------------------------------
+      const _ln = (c, x1, y1, x2, y2) => { c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); };
+      const _ci = (c, x, y, r, fill) => { c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); if (fill) c.fill(); else c.stroke(); };
+      const _pl = (c, pts, close, fill) => {
+        c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]));
+        if (close) c.closePath();
+        if (fill) c.fill(); else c.stroke();
+      };
+      const _rr = (c, x, y, w, h, r, fill) => { c.beginPath(); c.roundRect(x, y, w, h, r); if (fill) c.fill(); else c.stroke(); };
+      const ICON_FN = {
+        check(c) { _pl(c, [[-0.6, 0.05], [-0.15, 0.5], [0.65, -0.45]]); },
+        cross(c) { _ln(c, -0.6, -0.6, 0.6, 0.6); _ln(c, 0.6, -0.6, -0.6, 0.6); },
+        plus(c) { _ln(c, -0.7, 0, 0.7, 0); _ln(c, 0, -0.7, 0, 0.7); },
+        minus(c) { _ln(c, -0.7, 0, 0.7, 0); },
+        ban(c) { _ci(c, 0, 0, 0.9); _ln(c, -0.64, -0.64, 0.64, 0.64); },
+        arrowRight(c) { _ln(c, -0.8, 0, 0.8, 0); _pl(c, [[0.3, -0.5], [0.8, 0], [0.3, 0.5]]); },
+        trendUp(c) { _pl(c, [[-0.9, 0.5], [-0.25, -0.15], [0.15, 0.25], [0.85, -0.5]]); _pl(c, [[0.4, -0.5], [0.85, -0.5], [0.85, -0.05]]); },
+        star(c) { const p = []; for (let i = 0; i < 10; i++) { const r = i % 2 ? 0.4 : 1, a = -Math.PI / 2 + i * Math.PI / 5; p.push([Math.cos(a) * r, Math.sin(a) * r]); } _pl(c, p, true, true); },
+        heart(c) { c.beginPath(); c.moveTo(0, 0.85); c.bezierCurveTo(-1.2, 0.1, -0.8, -0.8, 0, -0.3); c.bezierCurveTo(0.8, -0.8, 1.2, 0.1, 0, 0.85); c.fill(); },
+        bulb(c) { _ci(c, 0, -0.2, 0.55); _ln(c, -0.28, 0.5, 0.28, 0.5); _ln(c, -0.2, 0.75, 0.2, 0.75); _ln(c, 0, 0.5, 0, 0.1); },
+        warning(c) { _pl(c, [[0, -0.85], [0.9, 0.7], [-0.9, 0.7]], true); _ln(c, 0, -0.25, 0, 0.2); _ci(c, 0, 0.45, 0.05, true); },
+        info(c) { _ci(c, 0, 0, 0.9); _ln(c, 0, -0.05, 0, 0.45); _ci(c, 0, -0.4, 0.06, true); },
+        question(c) { _ci(c, 0, 0, 0.9); c.beginPath(); c.arc(0, -0.22, 0.3, Math.PI, Math.PI * 2.35); c.lineTo(0, 0.22); c.stroke(); _ci(c, 0, 0.52, 0.06, true); },
+        exclamation(c) { _ci(c, 0, 0, 0.9); _ln(c, 0, -0.5, 0, 0.1); _ci(c, 0, 0.42, 0.07, true); },
+        clock(c) { _ci(c, 0, 0, 0.9); _ln(c, 0, 0, 0, -0.55); _ln(c, 0, 0, 0.4, 0.2); },
+        hourglass(c) { _pl(c, [[-0.5, -0.85], [0.5, -0.85], [0, 0], [0.5, 0.85], [-0.5, 0.85], [0, 0]], true); },
+        gear(c) { _ci(c, 0, 0, 0.38); _ci(c, 0, 0, 0.62); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; _ln(c, Math.cos(a) * 0.62, Math.sin(a) * 0.62, Math.cos(a) * 0.9, Math.sin(a) * 0.9); } },
+        search(c) { _ci(c, -0.15, -0.15, 0.6); _ln(c, 0.28, 0.28, 0.85, 0.85); },
+        home(c) { _pl(c, [[-0.85, 0], [0, -0.8], [0.85, 0]]); _pl(c, [[-0.6, -0.1], [-0.6, 0.8], [0.6, 0.8], [0.6, -0.1]]); _pl(c, [[-0.18, 0.8], [-0.18, 0.3], [0.18, 0.3], [0.18, 0.8]]); },
+        lock(c) { _rr(c, -0.6, -0.1, 1.2, 0.9, 0.15); c.beginPath(); c.arc(0, -0.1, 0.38, Math.PI, 0); c.stroke(); _ci(c, 0, 0.35, 0.07, true); },
+        mail(c) { _rr(c, -0.9, -0.6, 1.8, 1.2, 0.12); _pl(c, [[-0.9, -0.55], [0, 0.15], [0.9, -0.55]]); },
+        user(c) { _ci(c, 0, -0.4, 0.35); c.beginPath(); c.arc(0, 0.9, 0.75, Math.PI * 1.15, Math.PI * 1.85); c.stroke(); },
+        users(c) { _ci(c, -0.4, -0.35, 0.28); _ci(c, 0.4, -0.35, 0.28); c.beginPath(); c.arc(-0.4, 0.75, 0.6, Math.PI * 1.15, Math.PI * 1.85); c.stroke(); c.beginPath(); c.arc(0.4, 0.75, 0.6, Math.PI * 1.15, Math.PI * 1.85); c.stroke(); },
+        globe(c) { _ci(c, 0, 0, 0.9); c.beginPath(); c.ellipse(0, 0, 0.4, 0.9, 0, 0, Math.PI * 2); c.stroke(); _ln(c, -0.9, 0, 0.9, 0); _ln(c, -0.78, -0.45, 0.78, -0.45); _ln(c, -0.78, 0.45, 0.78, 0.45); },
+        coin(c) { _ci(c, 0, 0, 0.9); _ci(c, 0, 0, 0.62); _ln(c, 0, -0.32, 0, 0.32); _ln(c, -0.2, -0.15, 0.2, -0.15); _ln(c, -0.2, 0.15, 0.2, 0.15); },
+        money(c) { _rr(c, -0.95, -0.5, 1.9, 1.0, 0.1); _ci(c, 0, 0, 0.28); _ci(c, -0.65, 0, 0.05, true); _ci(c, 0.65, 0, 0.05, true); },
+        cart(c) { _pl(c, [[-0.9, -0.7], [-0.6, -0.7], [-0.25, 0.35], [0.65, 0.35], [0.85, -0.3], [-0.5, -0.3]]); _ci(c, -0.1, 0.65, 0.1, true); _ci(c, 0.55, 0.65, 0.1, true); },
+        book(c) { _pl(c, [[0, -0.5], [-0.85, -0.65], [-0.85, 0.5], [0, 0.65], [0.85, 0.5], [0.85, -0.65], [0, -0.5]]); _ln(c, 0, -0.5, 0, 0.65); },
+        document(c) { _pl(c, [[-0.55, -0.9], [0.2, -0.9], [0.6, -0.5], [0.6, 0.9], [-0.55, 0.9]], true); _ln(c, -0.3, -0.1, 0.35, -0.1); _ln(c, -0.3, 0.25, 0.35, 0.25); _ln(c, -0.3, 0.6, 0.1, 0.6); },
+        pencil(c) { _pl(c, [[-0.7, 0.7], [-0.7, 0.35], [0.4, -0.75], [0.75, -0.4], [-0.35, 0.7]], true); },
+        flag(c) { _ln(c, -0.6, -0.85, -0.6, 0.9); _pl(c, [[-0.6, -0.8], [0.8, -0.5], [-0.6, 0]], true, true); },
+        fire(c) { c.beginPath(); c.moveTo(0, -0.95); c.bezierCurveTo(0.2, -0.5, 0.8, -0.2, 0.7, 0.35); c.bezierCurveTo(0.65, 0.8, 0.2, 0.95, 0, 0.95); c.bezierCurveTo(-0.45, 0.95, -0.75, 0.6, -0.65, 0.1); c.bezierCurveTo(-0.55, -0.25, -0.2, -0.4, 0, -0.95); c.fill(); },
+        bolt(c) { _pl(c, [[0.25, -0.95], [-0.6, 0.15], [-0.05, 0.15], [-0.25, 0.95], [0.65, -0.2], [0.1, -0.2]], true, true); },
+        sparkle(c) { _pl(c, [[0, -0.95], [0.2, -0.2], [0.95, 0], [0.2, 0.2], [0, 0.95], [-0.2, 0.2], [-0.95, 0], [-0.2, -0.2]], true, true); },
+        target(c) { _ci(c, 0, 0, 0.9); _ci(c, 0, 0, 0.55); _ci(c, 0, 0, 0.18, true); },
+        rocket(c) { c.beginPath(); c.moveTo(0, -0.95); c.quadraticCurveTo(0.5, -0.4, 0.35, 0.35); c.lineTo(-0.35, 0.35); c.quadraticCurveTo(-0.5, -0.4, 0, -0.95); c.stroke(); _ci(c, 0, -0.25, 0.15); _pl(c, [[0.35, 0.1], [0.7, 0.6], [0.35, 0.35]]); _pl(c, [[-0.35, 0.1], [-0.7, 0.6], [-0.35, 0.35]]); _pl(c, [[-0.18, 0.5], [0, 0.95], [0.18, 0.5]]); },
+        shield(c) { c.beginPath(); c.moveTo(0, -0.9); c.lineTo(0.75, -0.55); c.quadraticCurveTo(0.8, 0.4, 0, 0.95); c.quadraticCurveTo(-0.8, 0.4, -0.75, -0.55); c.closePath(); c.stroke(); _pl(c, [[-0.3, 0], [-0.05, 0.3], [0.35, -0.2]]); },
+        cloud(c) { c.beginPath(); c.arc(-0.4, 0.15, 0.35, Math.PI * 0.5, Math.PI * 1.5); c.arc(0, -0.15, 0.45, Math.PI, Math.PI * 1.85); c.arc(0.45, 0.15, 0.35, Math.PI * 1.5, Math.PI * 0.5); c.closePath(); c.stroke(); },
+        sun(c) { _ci(c, 0, 0, 0.38); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; _ln(c, Math.cos(a) * 0.62, Math.sin(a) * 0.62, Math.cos(a) * 0.92, Math.sin(a) * 0.92); } },
+        moon(c) { c.beginPath(); c.arc(0, 0, 0.85, -Math.PI / 3, Math.PI / 3, true); c.arc(0.436, 0, 0.736, Math.PI * 0.505, Math.PI * 1.495, false); c.closePath(); c.stroke(); },
+        drop(c) { c.beginPath(); c.moveTo(0, -0.95); c.bezierCurveTo(0.9, 0.1, 0.6, 0.9, 0, 0.9); c.bezierCurveTo(-0.6, 0.9, -0.9, 0.1, 0, -0.95); c.stroke(); },
+        leaf(c) { c.beginPath(); c.moveTo(-0.8, 0.8); c.quadraticCurveTo(-0.9, -0.6, 0.8, -0.8); c.quadraticCurveTo(0.9, 0.7, -0.8, 0.8); c.stroke(); _ln(c, -0.8, 0.8, 0.2, -0.2); },
+        camera(c) { _rr(c, -0.9, -0.5, 1.8, 1.2, 0.15); _ci(c, 0, 0.1, 0.38); _pl(c, [[-0.3, -0.5], [-0.15, -0.8], [0.15, -0.8], [0.3, -0.5]]); },
+        phone(c) { _rr(c, -0.45, -0.9, 0.9, 1.8, 0.15); _ln(c, -0.12, 0.68, 0.12, 0.68); },
+        building(c) { _rr(c, -0.55, -0.9, 1.1, 1.8, 0.05); for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) c.fillRect(-0.3 + j * 0.35, -0.65 + i * 0.4, 0.18, 0.2); },
+        barChart(c) { c.fillRect(-0.75, 0.1, 0.35, 0.75); c.fillRect(-0.17, -0.4, 0.35, 1.25); c.fillRect(0.4, -0.85, 0.35, 1.7); _ln(c, -0.9, 0.9, 0.9, 0.9); },
+        pie(c) { _ci(c, 0, 0, 0.85); c.beginPath(); c.moveTo(0.08, -0.08); c.arc(0.08, -0.08, 0.85, -Math.PI / 2, 0); c.closePath(); c.fill(); },
+        bell(c) { c.beginPath(); c.arc(0, -0.1, 0.55, Math.PI, 0); c.lineTo(0.7, 0.5); c.lineTo(-0.7, 0.5); c.closePath(); c.stroke(); _ci(c, 0, 0.75, 0.12, true); _ln(c, 0, -0.65, 0, -0.8); },
+        calendar(c) { _rr(c, -0.85, -0.65, 1.7, 1.5, 0.15); _ln(c, -0.85, -0.2, 0.85, -0.2); _ln(c, -0.45, -0.9, -0.45, -0.5); _ln(c, 0.45, -0.9, 0.45, -0.5); _ci(c, -0.4, 0.25, 0.07, true); _ci(c, 0, 0.25, 0.07, true); _ci(c, 0.4, 0.25, 0.07, true); },
+        mic(c) { _rr(c, -0.28, -0.85, 0.56, 1.0, 0.28); c.beginPath(); c.arc(0, 0.05, 0.55, 0, Math.PI); c.stroke(); _ln(c, 0, 0.6, 0, 0.9); _ln(c, -0.3, 0.9, 0.3, 0.9); },
+        play(c) { _pl(c, [[-0.5, -0.7], [0.7, 0], [-0.5, 0.7]], true, true); },
+        pause(c) { c.fillRect(-0.55, -0.7, 0.4, 1.4); c.fillRect(0.15, -0.7, 0.4, 1.4); },
+        pin(c) { c.beginPath(); c.moveTo(0, 0.95); c.bezierCurveTo(-0.9, -0.1, -0.7, -0.9, 0, -0.9); c.bezierCurveTo(0.7, -0.9, 0.9, -0.1, 0, 0.95); c.stroke(); _ci(c, 0, -0.25, 0.28); },
+        key(c) { _ci(c, -0.45, 0, 0.4); _ln(c, -0.05, 0, 0.9, 0); _ln(c, 0.6, 0, 0.6, 0.3); _ln(c, 0.85, 0, 0.85, 0.22); },
+        link(c) { _rr(c, -0.9, -0.28, 1.1, 0.56, 0.28); _rr(c, -0.2, -0.28, 1.1, 0.56, 0.28); },
+        trash(c) { _ln(c, -0.8, -0.5, 0.8, -0.5); _ln(c, -0.25, -0.75, 0.25, -0.75); _pl(c, [[-0.6, -0.4], [-0.5, 0.9], [0.5, 0.9], [0.6, -0.4]]); _ln(c, -0.2, -0.1, -0.2, 0.6); _ln(c, 0.2, -0.1, 0.2, 0.6); },
+        bike(c) { _ci(c, -0.58, 0.35, 0.36); _ci(c, 0.58, 0.35, 0.36); _pl(c, [[-0.58, 0.35], [-0.1, 0.35], [-0.3, -0.3], [0.3, -0.3], [0.58, 0.35]]); _ln(c, -0.3, -0.3, -0.4, -0.55); _ln(c, 0.3, -0.3, 0.25, -0.6); },
+        car(c) { _pl(c, [[-0.9, 0.35], [-0.9, -0.05], [-0.55, -0.1], [-0.3, -0.5], [0.35, -0.5], [0.65, -0.1], [0.9, 0], [0.9, 0.35], [-0.9, 0.35]]); _ci(c, -0.5, 0.4, 0.2); _ci(c, 0.5, 0.4, 0.2); },
+        smile(c) { _ci(c, 0, 0, 0.9); _ci(c, -0.3, -0.25, 0.07, true); _ci(c, 0.3, -0.25, 0.07, true); c.beginPath(); c.arc(0, 0.05, 0.5, Math.PI * 0.15, Math.PI * 0.85); c.stroke(); },
+        sad(c) { _ci(c, 0, 0, 0.9); _ci(c, -0.3, -0.25, 0.07, true); _ci(c, 0.3, -0.25, 0.07, true); c.beginPath(); c.arc(0, 0.7, 0.5, Math.PI * 1.15, Math.PI * 1.85); c.stroke(); },
+        eye(c) { c.beginPath(); c.moveTo(-0.95, 0); c.quadraticCurveTo(0, -0.9, 0.95, 0); c.quadraticCurveTo(0, 0.9, -0.95, 0); c.stroke(); _ci(c, 0, 0, 0.3); },
+        download(c) { _ln(c, 0, -0.8, 0, 0.35); _pl(c, [[-0.4, 0], [0, 0.4], [0.4, 0]]); _ln(c, -0.8, 0.8, 0.8, 0.8); },
+        refresh(c) { c.beginPath(); c.arc(0, 0, 0.7, Math.PI * 0.2, Math.PI * 1.7); c.stroke(); _pl(c, [[0.41, -0.57], [0.85, -0.55], [0.55, -0.95]]); },
+        trophy(c) { c.beginPath(); c.moveTo(-0.5, -0.8); c.lineTo(0.5, -0.8); c.lineTo(0.45, -0.1); c.quadraticCurveTo(0, 0.4, -0.45, -0.1); c.closePath(); c.stroke(); _ln(c, 0, 0.2, 0, 0.6); _ln(c, -0.4, 0.8, 0.4, 0.8); c.beginPath(); c.arc(-0.5, -0.45, 0.3, Math.PI * 0.5, Math.PI * 1.5); c.stroke(); c.beginPath(); c.arc(0.5, -0.45, 0.3, Math.PI * 1.5, Math.PI * 0.5); c.stroke(); },
+        crown(c) { _pl(c, [[-0.85, 0.6], [-0.85, -0.4], [-0.4, 0.05], [0, -0.7], [0.4, 0.05], [0.85, -0.4], [0.85, 0.6]], true); },
+        chat(c) { _rr(c, -0.9, -0.7, 1.8, 1.2, 0.2); _pl(c, [[-0.4, 0.5], [-0.5, 0.95], [0, 0.5]]); _ci(c, -0.4, -0.1, 0.06, true); _ci(c, 0, -0.1, 0.06, true); _ci(c, 0.4, -0.1, 0.06, true); },
+        robot(c) { _rr(c, -0.7, -0.5, 1.4, 1.1, 0.2); _ci(c, -0.3, 0, 0.1, true); _ci(c, 0.3, 0, 0.1, true); _ln(c, -0.25, 0.35, 0.25, 0.35); _ln(c, 0, -0.5, 0, -0.85); _ci(c, 0, -0.9, 0.07, true); _ln(c, -0.7, 0, -0.9, 0); _ln(c, 0.7, 0, 0.9, 0); },
+        chip(c) { _rr(c, -0.5, -0.5, 1, 1, 0.1); for (let i = -1; i <= 1; i++) { _ln(c, i * 0.3, -0.5, i * 0.3, -0.8); _ln(c, i * 0.3, 0.5, i * 0.3, 0.8); _ln(c, -0.5, i * 0.3, -0.8, i * 0.3); _ln(c, 0.5, i * 0.3, 0.8, i * 0.3); } },
+        code(c) { _pl(c, [[-0.4, -0.5], [-0.9, 0], [-0.4, 0.5]]); _pl(c, [[0.4, -0.5], [0.9, 0], [0.4, 0.5]]); _ln(c, 0.12, -0.7, -0.12, 0.7); },
+        music(c) { _ci(c, -0.4, 0.6, 0.25, true); _ci(c, 0.5, 0.4, 0.25, true); _ln(c, -0.15, 0.6, -0.15, -0.7); _ln(c, 0.75, 0.4, 0.75, -0.9); _ln(c, -0.15, -0.7, 0.75, -0.9); },
+        wifi(c) { c.beginPath(); c.arc(0, 0.5, 0.35, Math.PI * 1.25, Math.PI * 1.75); c.stroke(); c.beginPath(); c.arc(0, 0.5, 0.7, Math.PI * 1.25, Math.PI * 1.75); c.stroke(); c.beginPath(); c.arc(0, 0.5, 1.05, Math.PI * 1.25, Math.PI * 1.75); c.stroke(); _ci(c, 0, 0.5, 0.07, true); },
+        battery(c) { _rr(c, -0.9, -0.4, 1.7, 0.8, 0.1); c.fillRect(0.82, -0.15, 0.1, 0.3); c.fillRect(-0.75, -0.25, 0.9, 0.5); }
+      };
+      ICON_FN.arrowLeft = c => { c.save(); c.rotate(Math.PI); ICON_FN.arrowRight(c); c.restore(); };
+      ICON_FN.arrowDown = c => { c.save(); c.rotate(Math.PI / 2); ICON_FN.arrowRight(c); c.restore(); };
+      ICON_FN.arrowUp = c => { c.save(); c.rotate(-Math.PI / 2); ICON_FN.arrowRight(c); c.restore(); };
+      ICON_FN.trendDown = c => { c.save(); c.scale(1, -1); ICON_FN.trendUp(c); c.restore(); };
+      ICON_FN.upload = c => { c.save(); c.scale(1, -1); ICON_FN.download(c); c.restore(); };
+
+      // ---------------------------------------------------------------------
+      // [문맥별 효과 맵] mood → 추천 효과 목록 (planEffects 가 연속 중복 없이 배정)
+      // ---------------------------------------------------------------------
+      const EFFECT_MAP = {
+        title:     ['kineticTitle', 'scaleReveal', 'textExtrusion', 'text3DRotation', 'cinematicText', { fx: 'trackingAnimation', opts: { mode: 'contract' } }],
+        emphasis:  ['scaleReveal', 'bounceText', 'neonText', 'blurTextReveal', { fx: 'textMaskReveal', opts: { shape: 'circle' } }, 'textStretch'],
+        growth:    [{ fx: 'slideInOut', opts: { from: 'down', to: 'up', out: false } }, 'scaleReveal', 'bounceText', { fx: 'trackingAnimation', opts: { mode: 'expand' } }],
+        decline:   ['textFall', 'textShrink', 'textCollapse'],
+        destroy:   ['textShatter', 'textCollapse', 'textExplosion', 'textDisintegration', 'glitchText'],
+        negation:  ['strikeThrough', 'crossOutX'],
+        question:  ['typewriter', 'blurTextReveal', { fx: 'textMaskReveal', opts: { shape: 'diamond' } }],
+        calm:      [{ fx: 'fadeInOut', opts: { out: false } }, 'lineByLine', 'wordByWord', 'minimalText'],
+        energetic: ['bounceText', { fx: 'slideInOut', opts: { from: 'left', out: false } }, 'textWave', { fx: 'charByChar', opts: { effect: 'pop' } }],
+        tech:      ['digitalHUDText', 'glitchText', 'typewriter', 'neonText'],
+        change:    ['liquidTypography', 'textStretch', { fx: 'textWipe', opts: { direction: 'left' } }, { fx: 'textMaskReveal', opts: { shape: 'blinds' } }],
+        warning:   ['glitchText', { fx: 'textStretch', opts: { pulse: 0.08 } }, 'neonText'],
+        vanish:    ['textDisintegration', { fx: 'blurTextReveal', opts: { outAt: 1.8 } }, { fx: 'fadeInOut', opts: { hold: 0.8 } }],
+        elegant:   ['strokeWriteOn', 'outlineText', 'textReflection', 'editorialText'],
+        flow:      ['liquidTypography', 'textWave', 'textPathAnimation'],
+        depth3d:   ['text3DRotation', 'textExtrusion', 'metallic3DText'],
+        sequence:  ['wordByWord', 'lineByLine', 'charByChar']
+      };
+      const _fxEntry = e => typeof e === 'string' ? { fx: e, opts: {} } : { fx: e.fx, opts: e.opts || {} };
+
       const IVORY_PALETTE = ['#C85A32', '#2A6F56', '#2B4C6F', '#D99B26', '#7C3AED', '#475569'];
 
       function drawChartAxes(ctx, x, y, w, h, yTicks = 5, maxVal = 100, minVal = 0) {
@@ -384,7 +601,7 @@
       }
 
       return {
-        clamp, easeOutCubic, easeOutExpo, easeInOutCubic, easeOutBack, seededRandom, easeInCubic, easeOutBounce,
+        clamp, easeOutCubic, easeOutExpo, easeInOutCubic, easeOutBack, seededRandom, easeInCubic, easeOutBounce, easeOutElastic,
 
         // =====================================================================
         // [A] 키네틱 모션 & 파티클 기본 4종
@@ -1601,6 +1818,837 @@
         },
 
         // =====================================================================
+        // [G] 애프터이펙트 타이포 확장 프리셋 12종 (26~34, 36~38번 / 35번은 neonText)
+        //  공통 옵션은 [F] 와 동일: fontSize, fontFamily, fontWeight, color, maxWidth, align,
+        //  startDelay, outAt, outDuration
+        // =====================================================================
+
+        // 26. 3D Text Rotation: 글자가 3차원 공간에서 회전하며 안착 (글자별 시차)
+        //  opts: axis('y'|'x'), rotations(1), duration(1.4), stagger(0.06), depth, sideColor
+        text3DRotation(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 120, fontWeight: '900' });
+          const axis = o.axis === 'x' ? 'x' : 'y';
+          const dur = o.duration ?? 1.4, rot = o.rotations ?? 1, stagger = o.stagger ?? 0.06;
+          const depth = o.depth ?? Math.max(4, Math.round(o.fontSize * 0.08));
+          const sideColor = o.sideColor || '#57534E', backColor = o.backColor || o.color;
+          const outE = easeInOutCubic(outProgress(localT, o));
+
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          eachChar(ctx, b, cx, cy, o.align, (ch, x, y, w, idx) => {
+            const t = (localT - o.startDelay - idx * stagger) / dur;
+            if (t <= 0) return;
+            const angle = (1 - easeOutBack(t)) * Math.PI * 2 * rot + outE * Math.PI;
+            const cosA = Math.cos(angle), sinA = Math.sin(angle);
+            const flat = Math.max(0.04, Math.abs(cosA));
+            const dir = sinA >= 0 ? 1 : -1;
+
+            ctx.save();
+            ctx.globalAlpha *= clamp(t * 4) * (1 - outE);
+            ctx.translate(x + w / 2, y);
+            if (axis === 'y') ctx.transform(flat, sinA * 0.14, 0, 1, 0, 0);
+            else ctx.transform(1, 0, sinA * 0.14, flat, 0, 0);
+            ctx.textAlign = 'center';
+            ctx.fillStyle = sideColor;
+            for (let d = depth; d >= 1; d--) {
+              if (axis === 'y') ctx.fillText(ch, d * 1.2 * dir, d * 0.3);
+              else ctx.fillText(ch, d * 0.3, d * 1.2 * dir);
+            }
+            ctx.fillStyle = cosA < 0 ? backColor : o.color;
+            ctx.fillText(ch, 0, 0);
+            ctx.restore();
+          });
+          ctx.restore();
+        },
+
+        // 27. Text Extrusion: 글자에 두께를 주는 입체 효과 (두께가 자라나며 등장)
+        //  opts: depth(px), angle(도, 기본 40 = 우하단), duration(0.9), sideColor, sideDarkColor, swing(도)
+        textExtrusion(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 130, fontWeight: '900', color: '#FFFDF9' });
+          const maxDepth = o.depth ?? Math.round(o.fontSize * 0.3), dur = o.duration ?? 0.9;
+          const t = (localT - o.startDelay) / dur;
+          if (t <= 0) return;
+          const outE = easeInOutCubic(outProgress(localT, o));
+          const depth = maxDepth * easeOutCubic(t);
+          const angle = ((o.angle ?? 40) + Math.sin(localT * 1.6) * (o.swing ?? 0)) * Math.PI / 180;
+          const sideA = o.sideColor || '#C85A32', sideB = o.sideDarkColor || '#5B210E';
+          const dx = Math.cos(angle), dy = Math.sin(angle);
+          const steps = Math.max(2, Math.round(depth));
+
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          ctx.globalAlpha *= clamp(t * 3) * (1 - outE);
+          for (let d = steps; d >= 1; d--) {
+            ctx.fillStyle = mixColor(sideA, sideB, d / steps);
+            const k = d * (depth / steps);
+            drawStatic(ctx, b, cx + dx * k, cy + dy * k, o.align);
+          }
+          ctx.fillStyle = o.color;
+          drawStatic(ctx, b, cx, cy, o.align);
+          ctx.strokeStyle = sideB; ctx.lineWidth = Math.max(2, o.fontSize * 0.02); ctx.lineJoin = 'round';
+          b.lines.forEach((l, i) => ctx.strokeText(l, lineX(b, cx, i, o.align), lineY(b, cy, i)));
+          ctx.restore();
+        },
+
+        // 28. Text Morphing: 한 단어가 다른 단어로 변형 (글자 위치 이동 + 블러 교차)
+        //  사용: textMorph(ctx, '단어A', '단어B', cx, cy, localT)  또는  textMorph(ctx, ['A','B','C'], null, ...) 순차 변형
+        //  opts: duration(0.9), hold(0.9), maxBlur(14)
+        textMorph(ctx, from, to, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 120, fontWeight: '800' });
+          const words = Array.isArray(from) ? from.map(String) : [String(from), String(to ?? from)];
+          const dur = o.duration ?? 0.9, hold = o.hold ?? 0.9, maxBlur = o.maxBlur ?? 14;
+          const t = localT - o.startDelay;
+          if (t < 0 || words.length < 2) return;
+          const interval = dur + hold;
+          const idx = Math.max(0, Math.min(words.length - 2, Math.floor(t / interval)));
+          const p = easeInOutCubic((t - idx * interval - hold) / dur);
+          const A = [...words[idx]], B = [...words[idx + 1]];
+          const outE = easeInOutCubic(outProgress(localT, o));
+
+          ctx.save();
+          ctx.font = `${o.fontWeight} ${o.fontSize}px ${o.fontFamily}`;
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = o.color;
+          ctx.globalAlpha *= clamp(t / 0.4) * (1 - outE);
+          const layout = arr => {
+            const ws = arr.map(ch => ctx.measureText(ch).width);
+            let x = cx - ws.reduce((a, c) => a + c, 0) / 2;
+            return ws.map(w => { const c = x + w / 2; x += w; return c; });
+          };
+          const pa = layout(A), pb = layout(B);
+          const n = Math.max(A.length, B.length);
+          const blur = Math.sin(p * Math.PI) * maxBlur, sc = 1 + Math.sin(p * Math.PI) * 0.12;
+          const drawCh = (ch, x, alpha, bl) => {
+            if (!ch || ch === ' ' || alpha <= 0) return;
+            ctx.save();
+            ctx.globalAlpha *= alpha;
+            ctx.translate(x, cy); ctx.scale(sc, sc);
+            fillTextBlur(ctx, ch, 0, 0, bl, o.color);
+            ctx.restore();
+          };
+          for (let i = 0; i < n; i++) {
+            const xa = pa[i] ?? pb[i], xb = pb[i] ?? pa[i];
+            const x = xa + (xb - xa) * p;
+            if (A[i] !== undefined && A[i] === B[i]) drawCh(A[i], x, 1, 0);
+            else { drawCh(A[i], x, 1 - p, blur); drawCh(B[i], x, p, blur); }
+          }
+          ctx.restore();
+        },
+
+        // 29. Text Disintegration: 글자가 입자처럼 흩어짐 (mode:'assemble' 이면 입자가 모여 글자가 됨)
+        //  opts: disintegrateAt(초), duration(1.6), direction('right'|'left'|'up'|'down'|'random'),
+        //        particleSize(4), distance(420), mode('disintegrate'|'assemble')
+        textDisintegration(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 130, fontWeight: '900' });
+          const mode = o.mode === 'assemble' ? 'assemble' : 'disintegrate';
+          const dur = o.duration ?? 1.6, gap = o.particleSize ?? 4, dist = o.distance ?? 420;
+          const dir = o.direction || 'right';
+          const startAt = o.disintegrateAt ?? (o.startDelay + 0.8);
+          let u;
+          if (mode === 'disintegrate') u = clamp((localT - startAt) / dur);
+          else u = 1 - clamp((localT - o.startDelay) / dur);
+
+          ctx.save();
+          if (u <= 0) {
+            const b = prepText(ctx, o, text);
+            if (mode === 'disintegrate' && localT < o.startDelay) { ctx.restore(); return; }
+            drawStatic(ctx, b, cx, cy, o.align);
+            ctx.restore(); return;
+          }
+          if (u >= 1) { ctx.restore(); return; }
+
+          const { pts, step, minX, maxX, minY, maxY } = getTextParticles(text, o, gap);
+          const rx = (maxX - minX) || 1, ry = (maxY - minY) || 1;
+          const windAng = { right: 0, left: Math.PI, down: Math.PI / 2, up: -Math.PI / 2 }[dir];
+          const s = 0.9, baseA = ctx.globalAlpha;
+          ctx.fillStyle = o.color;
+          for (let i = 0; i < pts.length; i++) {
+            const q = pts[i];
+            const r1 = seededRandom(i * 3 + 1), r2 = seededRandom(i * 3 + 2), r3 = seededRandom(i * 3 + 3);
+            let sweep;
+            if (dir === 'left') sweep = 1 - (q.x - minX) / rx;
+            else if (dir === 'down') sweep = (q.y - minY) / ry;
+            else if (dir === 'up') sweep = 1 - (q.y - minY) / ry;
+            else if (dir === 'random') sweep = r1;
+            else sweep = (q.x - minX) / rx;
+            const k = clamp(u * (1 + s) - s * (sweep * 0.85 + r3 * 0.15));
+            if (k <= 0) { ctx.globalAlpha = baseA; ctx.fillRect(cx + q.x - step / 2, cy + q.y - step / 2, step, step); continue; }
+            const ang = (windAng === undefined ? r2 * Math.PI * 2 : windAng) + (r2 - 0.5) * Math.PI * 0.9;
+            const d = dist * (0.35 + r3 * 0.9) * Math.pow(k, 1.3);
+            const px = cx + q.x + Math.cos(ang) * d;
+            const py = cy + q.y + Math.sin(ang) * d - k * 60 * r1;
+            const sz = step * (1 - 0.5 * k);
+            ctx.globalAlpha = baseA * (1 - Math.pow(k, 1.5));
+            ctx.fillRect(px - sz / 2, py - sz / 2, sz, sz);
+          }
+          ctx.restore();
+        },
+
+        // 30. Text Explosion: 폭발 직전 떨리다가 글자가 사방으로 분해 (섬광·충격파·불꽃 포함)
+        //  opts: explodeAt(초), duration(1.6), power(1), gravity(1500), accentColor
+        textExplosion(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 140, fontWeight: '900' });
+          const at = o.explodeAt ?? (o.startDelay + 1.0), dur = o.duration ?? 1.6;
+          const power = o.power ?? 1, gravity = o.gravity ?? 1500, accent = o.accentColor || '#C85A32';
+          const t = localT - at;
+
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          if (t < 0) {
+            const a = clamp((localT - o.startDelay) / 0.3);
+            if (a > 0) {
+              const prog = clamp((localT - o.startDelay) / Math.max(0.1, at - o.startDelay));
+              const shake = prog * prog * 10;
+              const f = Math.floor(localT * 60);
+              ctx.globalAlpha *= a;
+              drawStatic(ctx, b, cx + (seededRandom(f * 2 + 1) - 0.5) * 2 * shake, cy + (seededRandom(f * 2 + 2) - 0.5) * 2 * shake, o.align);
+            }
+            ctx.restore(); return;
+          }
+          const life = t / dur;
+          if (life < 1.1) {
+            const baseA = ctx.globalAlpha;
+            eachChar(ctx, b, cx, cy, o.align, (ch, x, y, w, idx) => {
+              const r1 = seededRandom(idx * 5 + 1), r2 = seededRandom(idx * 5 + 2), r3 = seededRandom(idx * 5 + 3);
+              const mx = x + w / 2, dx0 = mx - cx, dy0 = y - cy;
+              const ang = Math.atan2(dy0, dx0 + (r1 - 0.5) * 40) + (r1 - 0.5) * 1.2;
+              const speed = (450 + r2 * 900) * power;
+              const vx = Math.cos(ang) * speed, vy = Math.sin(ang) * speed - 300 * power;
+              const px = mx + vx * t, py = y + vy * t + 0.5 * gravity * t * t;
+              ctx.save();
+              ctx.globalAlpha = baseA * (1 - clamp(life));
+              ctx.translate(px, py);
+              ctx.rotate((r3 - 0.5) * 14 * t);
+              const sc = 1 + t * (0.3 + r2 * 1.0);
+              ctx.scale(sc, sc);
+              ctx.textAlign = 'center';
+              ctx.fillText(ch, 0, 0);
+              ctx.restore();
+            });
+          }
+          const fl = 1 - clamp(t / 0.18);
+          if (fl > 0) {
+            const R = 340 + t * 800;
+            const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+            g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.4, 'rgba(255,200,120,0.6)'); g.addColorStop(1, 'rgba(255,200,120,0)');
+            ctx.save(); ctx.globalAlpha = fl * 0.9; ctx.fillStyle = g; ctx.fillRect(cx - R, cy - R, R * 2, R * 2); ctx.restore();
+          }
+          const rp = clamp(t / 0.7);
+          if (rp > 0 && rp < 1) {
+            ctx.save();
+            ctx.strokeStyle = accent; ctx.globalAlpha = (1 - rp) * 0.8; ctx.lineWidth = 14 * (1 - rp);
+            ctx.beginPath(); ctx.arc(cx, cy, 60 + easeOutCubic(rp) * 700, 0, Math.PI * 2); ctx.stroke();
+            ctx.restore();
+          }
+          const sp = clamp(t / 0.9);
+          if (sp > 0 && sp < 1) {
+            ctx.save(); ctx.fillStyle = accent;
+            for (let i = 0; i < 36; i++) {
+              const ang = seededRandom(i * 7 + 1) * Math.PI * 2, dd = (200 + seededRandom(i * 7 + 2) * 700) * easeOutCubic(sp);
+              ctx.globalAlpha = (1 - sp) * 0.9;
+              ctx.beginPath(); ctx.arc(cx + Math.cos(ang) * dd, cy + Math.sin(ang) * dd, 2 + seededRandom(i * 7 + 3) * 5 * (1 - sp), 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.restore();
+          }
+          ctx.restore();
+        },
+
+        // 31. Text Wave: 글자가 물결처럼 움직임
+        //  opts: amplitude, speed(초당 사이클 1.4), phase(글자당 위상 0.5), mode('vertical'|'scale'|'both'), rainbow(false)
+        textWave(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 110, fontWeight: '800' });
+          const amp = o.amplitude ?? o.fontSize * 0.22, speed = o.speed ?? 1.4, phase = o.phase ?? 0.5;
+          const mode = o.mode || 'vertical';
+          const t = localT - o.startDelay;
+          if (t <= 0) return;
+          const outE = easeInOutCubic(outProgress(localT, o));
+
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          ctx.globalAlpha *= clamp(t / 0.4) * (1 - outE);
+          eachChar(ctx, b, cx, cy, o.align, (ch, x, y, w, idx) => {
+            const ang = Math.PI * 2 * speed * t - idx * phase;
+            const dy = mode === 'scale' ? 0 : -Math.sin(ang) * amp;
+            const rot = mode === 'scale' ? 0 : -Math.cos(ang) * 0.12;
+            const sc = mode === 'vertical' ? 1 : 1 + 0.25 * Math.sin(ang);
+            ctx.save();
+            ctx.translate(x + w / 2, y + dy);
+            ctx.rotate(rot); ctx.scale(sc, sc);
+            ctx.textAlign = 'center';
+            if (o.rainbow) ctx.fillStyle = `hsl(${(idx * 25 + t * 120) % 360},80%,55%)`;
+            ctx.fillText(ch, 0, 0);
+            ctx.restore();
+          });
+          ctx.restore();
+        },
+
+        // 32. Text Path Animation: 곡선/원을 따라 글자가 이동
+        //  opts: path('circle'|'arc'|'sine'|'spiral'|[[x,y],...]), radius, speed(원형 회전 px/초 200, 음수=역방향),
+        //        duration(열린 경로 이동 시간 2.0), tracking(4), showPath(false)
+        textPathAnimation(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 90, fontWeight: '800' });
+          const t = localT - o.startDelay;
+          if (t <= 0) return;
+          const outE = easeInOutCubic(outProgress(localT, o));
+          const track = o.tracking ?? 4;
+          const path = buildTextPath(o, cx, cy);
+
+          ctx.save();
+          const line = String(Array.isArray(text) ? text.join(' ') : text).replace(/\n/g, ' ');
+          ctx.font = `${o.fontWeight} ${o.fontSize}px ${o.fontFamily}`;
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = o.color;
+          const chars = [...line];
+          const ws = chars.map(ch => ctx.measureText(ch).width + track);
+          const L = ws.reduce((a, c) => a + c, 0) - track;
+
+          if (o.showPath) {
+            ctx.save(); ctx.strokeStyle = 'rgba(110,101,90,0.35)'; ctx.lineWidth = 2; ctx.setLineDash([6, 8]);
+            ctx.beginPath(); path.pts.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.stroke(); ctx.restore();
+          }
+
+          let offset;
+          if (path.closed) {
+            offset = -L / 2 + t * (o.speed ?? 200);
+          } else {
+            const dur = o.duration ?? 2.0;
+            const fin = (path.total - L) / 2;
+            offset = -L + (fin + L) * easeOutCubic(t / dur);
+            offset += outE * (path.total - fin);
+          }
+          const fadeEdge = 60;
+          let acc = 0;
+          chars.forEach((ch, i) => {
+            const s = offset + acc + ws[i] / 2 - track / 2;
+            acc += ws[i];
+            if (ch === ' ') return;
+            if (!path.closed && (s < 0 || s > path.total)) return;
+            const a = path.closed ? 1 : clamp(s / fadeEdge) * clamp((path.total - s) / fadeEdge);
+            const p1 = path.at(s - 1), p2 = path.at(s + 1), p0 = path.at(s);
+            const ang = Math.atan2(p2[1] - p1[1], p2[0] - p1[0]);
+            ctx.save();
+            ctx.globalAlpha *= a * clamp(t / 0.5) * (path.closed ? 1 - outE : 1);
+            ctx.translate(p0[0], p0[1]); ctx.rotate(ang);
+            ctx.fillText(ch, 0, 0);
+            ctx.restore();
+          });
+          ctx.restore();
+        },
+
+        // 33. Text Stretch: 글자가 늘어나거나 압축되었다가 탄성 있게 제자리로
+        //  opts: mode('stretch' 가로로 늘어남 | 'squeeze' 가로로 압축·세로로 늘어남), fromX, fromY, duration(1.2), pulse(0~0.2)
+        textStretch(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 130, fontWeight: '900' });
+          const mode = o.mode === 'squeeze' ? 'squeeze' : 'stretch';
+          const fromX = o.fromX ?? (mode === 'stretch' ? 3.5 : 0.15);
+          const fromY = o.fromY ?? (mode === 'stretch' ? 0.4 : 2.2);
+          const dur = o.duration ?? 1.2;
+          const t = (localT - o.startDelay) / dur;
+          if (t <= 0) return;
+          const p = easeOutElastic(t);
+          const outE = easeInOutCubic(outProgress(localT, o));
+          const pulse = (o.pulse ?? 0) * Math.sin(Math.PI * 2 * 1.2 * localT) * clamp(t);
+          const sx = Math.max(0.01, (fromX + (1 - fromX) * p) * (1 + pulse));
+          const sy = Math.max(0.01, (fromY + (1 - fromY) * p) * (1 - pulse) * (1 - outE * 0.95));
+
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          ctx.globalAlpha *= clamp(t * 5) * (1 - outE);
+          ctx.translate(cx, cy); ctx.scale(sx, sy);
+          drawStatic(ctx, b, 0, 0, o.align);
+          ctx.restore();
+        },
+
+        // 34. Liquid Typography: 액체처럼 일렁이거나(wobble) 녹아내리거나(melt) 고여서 글자가 됨(form)
+        //  opts: mode('wobble'|'melt'|'form'), amplitude, wavelength, speed, settle(감쇠 시간 1.6), rest(0.2), duration(melt/form 2.0)
+        liquidTypography(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 140, fontWeight: '900' });
+          const mode = ['melt', 'form'].includes(o.mode) ? o.mode : 'wobble';
+          const t = localT - o.startDelay;
+          if (t <= 0) return;
+          const outE = easeInOutCubic(outProgress(localT, o));
+          const amp = o.amplitude ?? o.fontSize * 0.12;
+
+          const off = getLiquidCanvas(), octx = off.getContext('2d');
+          octx.setTransform(1, 0, 0, 1, 0, 0);
+          octx.globalCompositeOperation = 'source-over'; octx.globalAlpha = 1;
+          octx.clearRect(0, 0, 1920, 1080);
+          const probe = prepText(octx, o, text);
+          const pad = Math.ceil(amp * 1.6 + 40);
+          const w = Math.min(1920, Math.ceil(probe.maxW + pad * 2)), h = Math.min(1080, Math.ceil(probe.totalH + pad * 2));
+          drawStatic(octx, probe, w / 2, h / 2, o.align);
+          const x0 = cx - w / 2, y0 = cy - h / 2;
+
+          ctx.save();
+          ctx.globalAlpha *= clamp(t * 4) * (1 - outE);
+          if (mode === 'wobble') {
+            const wl = o.wavelength ?? o.fontSize * 0.9, speed = o.speed ?? 2.2;
+            const settle = o.settle ?? 1.6, rest = o.rest ?? 0.2;
+            const decay = settle > 0 ? rest + (1 - rest) * Math.exp(-t / settle) : 1;
+            const sh = 3;
+            for (let sy = 0; sy < h; sy += sh) {
+              const hh = Math.min(sh, h - sy), ph = sy / wl * Math.PI * 2;
+              const dx = amp * decay * (Math.sin(ph + t * speed * 3) + 0.5 * Math.sin(ph * 2.3 - t * speed * 4.1));
+              ctx.drawImage(off, 0, sy, w, hh, x0 + dx, y0 + sy, w, hh);
+            }
+          } else {
+            const dur = o.duration ?? 2.0;
+            const m = mode === 'melt' ? clamp(t / dur) : 1 - clamp(t / dur);
+            const sw = 3;
+            for (let sx = 0; sx < w; sx += sw) {
+              const r = seededRandom(Math.floor(sx / sw) * 7 + 1);
+              const drip = m * (0.3 + 0.7 * r) * h * 0.5, stretch = 1 + m * r * 0.8;
+              ctx.globalAlpha = Math.max(0, ctx.globalAlpha);
+              ctx.drawImage(off, sx, 0, Math.min(sw, w - sx), h, x0 + sx, y0 + drip, Math.min(sw, w - sx), h * stretch);
+            }
+          }
+          ctx.restore();
+        },
+
+        // 36. Outline Text: 글자의 외곽선만 표현 (점선 흐름 / 나중에 안을 채우기 옵션)
+        //  opts: strokeColor, strokeWidth, dashed(false), dashLength, dashSpeed, fillAt(초), fillColor
+        outlineText(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 150, fontWeight: '900' });
+          const t = localT - o.startDelay;
+          if (t <= 0) return;
+          const outE = easeInOutCubic(outProgress(localT, o));
+          const strokeColor = o.strokeColor || o.color, fillColor = o.fillColor || '#C85A32';
+          const sw = o.strokeWidth ?? Math.max(3, o.fontSize * 0.03);
+
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          const a = clamp(t / 0.5) * (1 - outE);
+          if (o.fillAt !== undefined && o.fillAt !== null) {
+            const fp = clamp((localT - o.fillAt) / 0.6);
+            if (fp > 0) { ctx.save(); ctx.globalAlpha *= a * fp; ctx.fillStyle = fillColor; drawStatic(ctx, b, cx, cy, o.align); ctx.restore(); }
+          }
+          ctx.globalAlpha *= a;
+          ctx.strokeStyle = strokeColor; ctx.lineWidth = sw; ctx.lineJoin = 'round';
+          if (o.dashed) {
+            const dl = o.dashLength ?? o.fontSize * 0.25;
+            ctx.setLineDash([dl, dl * 0.7]); ctx.lineDashOffset = -t * (o.dashSpeed ?? 120);
+          }
+          b.lines.forEach((l, i) => ctx.strokeText(l, lineX(b, cx, i, o.align), lineY(b, cy, i)));
+          ctx.restore();
+        },
+
+        // 37. Stroke Write On: 글자가 펜으로 그려지듯 등장 (외곽선이 그려진 뒤 안이 채워짐)
+        //  opts: stagger(0.14), charDuration(0.8), fillDelay(0.15), strokeWidth, strokeColor
+        strokeWriteOn(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 140, fontWeight: '900' });
+          const stagger = o.stagger ?? 0.14, dur = o.charDuration ?? 0.8, fillDelay = o.fillDelay ?? 0.15;
+          const sw = o.strokeWidth ?? Math.max(3, o.fontSize * 0.035);
+          const strokeColor = o.strokeColor || o.color;
+          const L = o.fontSize * 3.5;
+          const outE = easeInOutCubic(outProgress(localT, o));
+
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          ctx.globalAlpha *= 1 - outE;
+          eachChar(ctx, b, cx, cy, o.align, (ch, x, y, w, idx) => {
+            const t = (localT - o.startDelay - idx * stagger) / dur;
+            if (t <= 0) return;
+            const p = easeInOutCubic(t);
+            const fp = clamp((t - 1 + fillDelay) / (fillDelay + 0.25));
+            ctx.save();
+            if (fp > 0) { ctx.globalAlpha *= fp; ctx.fillText(ch, x, y); }
+            ctx.restore();
+            ctx.save();
+            ctx.strokeStyle = strokeColor; ctx.lineWidth = sw; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+            ctx.setLineDash([L, L * 10]); ctx.lineDashOffset = L * (1 - p);
+            ctx.strokeText(ch, x, y);
+            ctx.restore();
+          });
+          ctx.restore();
+        },
+
+        // 38. Text Reflection: 글자 아래에 반사(거울) 효과 — 페이드되는 반전 이미지
+        //  opts: gap(글자와 반사 사이 간격), reflectOpacity(0.4), reflectLength(반사 길이 px), duration(0.9)
+        textReflection(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 130, fontWeight: '900' });
+          const dur = o.duration ?? 0.9;
+          const t = (localT - o.startDelay) / dur;
+          if (t <= 0) return;
+          const outE = easeInOutCubic(outProgress(localT, o));
+          const p = easeOutCubic(t), dy = (1 - p) * 40;
+          const a = clamp(t * 2) * (1 - outE);
+
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          const gap = o.gap ?? o.fontSize * 0.06;
+          const Ym = cy + b.totalH / 2 + gap / 2;
+          const refLen = o.reflectLength ?? b.totalH * 0.9;
+
+          ctx.save();
+          ctx.globalAlpha *= a;
+          drawStatic(ctx, b, cx, cy + dy, o.align);
+          ctx.restore();
+
+          const off = getWipeCanvas(), octx = off.getContext('2d');
+          octx.setTransform(1, 0, 0, 1, 0, 0);
+          octx.globalCompositeOperation = 'source-over'; octx.globalAlpha = 1;
+          octx.clearRect(0, 0, 1920, 1080);
+          const ob = prepText(octx, o, text);
+          octx.translate(0, 2 * Ym); octx.scale(1, -1);
+          drawStatic(octx, ob, cx, cy + dy, o.align);
+          octx.setTransform(1, 0, 0, 1, 0, 0);
+          const g = octx.createLinearGradient(0, Ym, 0, Ym + refLen);
+          g.addColorStop(0, `rgba(0,0,0,${o.reflectOpacity ?? 0.4})`);
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          octx.globalCompositeOperation = 'destination-in';
+          octx.fillStyle = g; octx.fillRect(0, 0, 1920, 1080);
+          octx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha *= a;
+          ctx.drawImage(off, 0, 0);
+          ctx.restore();
+        },
+
+        // =====================================================================
+        // [H] 부정/쇠퇴/붕괴 효과 + 아이콘 + 타임라인 + 문맥별 효과 선택기
+        // =====================================================================
+
+        // 부정: "~가 아니다" — 글자 위에 선을 쭉 그어버림 (줄 단위로 순차)
+        //  opts: strikeAt(초), strikeDuration(0.4), style('line'|'double'|'scribble'), lineColor, lineWidth, dim(true)
+        strikeThrough(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 120, fontWeight: '800' });
+          const t0 = localT - o.startDelay;
+          if (t0 <= 0) return;
+          const strikeAt = o.strikeAt ?? (o.startDelay + 0.7), sdur = o.strikeDuration ?? 0.4;
+          const style = o.style || 'line', lineColor = o.lineColor || '#C85A32';
+          const lw = o.lineWidth ?? Math.max(6, o.fontSize * 0.07);
+          const outE = easeInOutCubic(outProgress(localT, o));
+          const dimP = o.dim === false ? 0 : easeOutCubic((localT - strikeAt - sdur * 0.5) / 0.4);
+
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          ctx.globalAlpha *= 1 - outE;
+          b.lines.forEach((l, i) => {
+            const x = lineX(b, cx, i, o.align), y = lineY(b, cy, i), w = b.widths[i];
+            ctx.save();
+            ctx.globalAlpha *= clamp(t0 / 0.35) * (1 - 0.45 * dimP);
+            ctx.fillStyle = dimP > 0 ? mixColor(o.color, '#6E655A', dimP) : o.color;
+            ctx.fillText(l, x, y + (1 - easeOutCubic(t0 / 0.35)) * 20);
+            ctx.restore();
+
+            const p = easeOutExpo((localT - strikeAt - i * 0.15) / sdur);
+            if (p <= 0) return;
+            ctx.save();
+            ctx.strokeStyle = lineColor; ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+            const x0 = x - 16, x1 = x + w + 16, tilt = o.fontSize * 0.03;
+            const partial = (pts, pp) => {
+              let total = 0; const seg = [];
+              for (let k = 1; k < pts.length; k++) { const d = Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); seg.push(d); total += d; }
+              let remain = total * pp;
+              ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+              for (let k = 1; k < pts.length && remain > 0; k++) {
+                const d = seg[k - 1], f = Math.min(1, remain / d);
+                ctx.lineTo(pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * f, pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * f);
+                remain -= d;
+              }
+              ctx.stroke();
+            };
+            if (style === 'scribble') {
+              const pts = [[x0, y + tilt]];
+              const n = 6;
+              for (let k = 1; k <= n; k++) pts.push([k % 2 ? x1 : x0, y - o.fontSize * 0.18 + (o.fontSize * 0.36) * (k / n)]);
+              partial(pts, p);
+            } else {
+              partial([[x0, y + tilt], [x1, y - tilt]], p);
+              if (style === 'double') {
+                const p2 = easeOutExpo((localT - strikeAt - 0.15 - i * 0.15) / sdur);
+                if (p2 > 0) { ctx.translate(0, o.fontSize * 0.1); partial([[x0 + 8, y + tilt], [x1 - 8, y - tilt]], p2); }
+              }
+            }
+            ctx.restore();
+          });
+          ctx.restore();
+        },
+
+        // 부정: 글자 위에 큰 X 를 두 획으로 쳐버림 (마지막 획에서 살짝 흔들림)
+        //  opts: strikeAt(초), shape('x'|'slash'), lineColor, lineWidth, dim(true)
+        crossOutX(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 120, fontWeight: '800' });
+          const t0 = localT - o.startDelay;
+          if (t0 <= 0) return;
+          const at = o.strikeAt ?? (o.startDelay + 0.7), color = o.lineColor || '#C85A32';
+          const lw = o.lineWidth ?? Math.max(8, o.fontSize * 0.09);
+          const outE = easeInOutCubic(outProgress(localT, o));
+          const dimP = o.dim === false ? 0 : easeOutCubic((localT - at - 0.3) / 0.4);
+
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          ctx.globalAlpha *= 1 - outE;
+          const w = b.maxW + 60, h = Math.max(b.totalH + 30, o.fontSize * 1.5);
+          const x0 = cx - w / 2, y0 = cy - h / 2;
+          const shakeT = localT - at - 0.4, sh = shakeT > 0 && shakeT < 0.25 ? Math.sin(shakeT * 70) * 6 * (1 - shakeT / 0.25) : 0;
+
+          ctx.save();
+          ctx.globalAlpha *= clamp(t0 / 0.35) * (1 - 0.45 * dimP);
+          ctx.fillStyle = dimP > 0 ? mixColor(o.color, '#6E655A', dimP) : o.color;
+          drawStatic(ctx, b, cx + sh, cy, o.align);
+          ctx.restore();
+
+          ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineCap = 'round';
+          const seg = (ax, ay, bx, by, p) => {
+            if (p <= 0) return;
+            ctx.beginPath(); ctx.moveTo(ax + sh, ay); ctx.lineTo(ax + (bx - ax) * p + sh, ay + (by - ay) * p); ctx.stroke();
+          };
+          seg(x0, y0, x0 + w, y0 + h, easeOutExpo((localT - at) / 0.22));
+          if (o.shape !== 'slash') seg(x0 + w, y0, x0, y0 + h, easeOutExpo((localT - at - 0.2) / 0.22));
+          ctx.restore();
+        },
+
+        // 쇠퇴/하락: 글자가 하나씩 떨어져 나감 (떨림 → 낙하 → 사라짐)
+        //  opts: fallAt(초), stagger(0.06), gravity(2200), duration(1.2)
+        textFall(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 120, fontWeight: '800' });
+          const t0 = localT - o.startDelay;
+          if (t0 <= 0) return;
+          const fallAt = o.fallAt ?? (o.startDelay + 1.0), stagger = o.stagger ?? 0.06;
+          const g = o.gravity ?? 2200, dur = o.duration ?? 1.2;
+
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          ctx.globalAlpha *= clamp(t0 / 0.35);
+          eachChar(ctx, b, cx, cy, o.align, (ch, x, y, w, idx) => {
+            const t = localT - fallAt - idx * stagger;
+            const r1 = seededRandom(idx * 3 + 1), r2 = seededRandom(idx * 3 + 2);
+            let dx = 0, dy = 0, rot = 0, a = 1;
+            if (t < 0 && t > -0.25) dx = Math.sin(t * 90) * 3;
+            else if (t >= 0) {
+              dx = (r1 - 0.5) * 140 * t; dy = 0.5 * g * t * t; rot = (r2 - 0.5) * 4 * t;
+              a = 1 - clamp(t / dur);
+            }
+            if (a <= 0) return;
+            ctx.save();
+            ctx.globalAlpha *= a;
+            ctx.translate(x + w / 2 + dx, y + dy); ctx.rotate(rot);
+            ctx.textAlign = 'center'; ctx.fillText(ch, 0, 0);
+            ctx.restore();
+          });
+          ctx.restore();
+        },
+
+        // 쇠퇴/축소: 글자가 점점 작아지며 가라앉고 흐려짐
+        //  opts: shrinkAt(초), duration(1.0), toScale(0.12)
+        textShrink(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 130, fontWeight: '900' });
+          const t0 = localT - o.startDelay;
+          if (t0 <= 0) return;
+          const at = o.shrinkAt ?? (o.startDelay + 1.0), dur = o.duration ?? 1.0, toScale = o.toScale ?? 0.12;
+          const p = easeInCubic((localT - at) / dur);
+          if (p >= 1) return;
+
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          ctx.globalAlpha *= clamp(t0 / 0.35) * (1 - p * p);
+          ctx.translate(cx, cy + o.fontSize * 0.6 * p);
+          const sc = 1 + (toScale - 1) * p;
+          ctx.scale(sc, sc);
+          ctx.fillStyle = mixColor(o.color, '#6E655A', p);
+          drawStatic(ctx, b, 0, 0, o.align);
+          ctx.restore();
+        },
+
+        // 붕괴: 글자가 무너져 바닥에 쌓임 (바운스하며 기울어진 채 정지)
+        //  opts: collapseAt(초), stagger(0.05), duration(1.0), floorY
+        textCollapse(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 130, fontWeight: '900' });
+          const t0 = localT - o.startDelay;
+          if (t0 <= 0) return;
+          const at = o.collapseAt ?? (o.startDelay + 1.0), stagger = o.stagger ?? 0.05, dur = o.duration ?? 1.0;
+          const floorY = o.floorY ?? (cy + o.fontSize * 1.6);
+          const outE = easeInOutCubic(outProgress(localT, o));
+
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          ctx.globalAlpha *= clamp(t0 / 0.35) * (1 - outE);
+          const pre = clamp((localT - o.startDelay) / Math.max(0.1, at - o.startDelay));
+          eachChar(ctx, b, cx, cy, o.align, (ch, x, y, w, idx) => {
+            const r1 = seededRandom(idx * 4 + 1), r2 = seededRandom(idx * 4 + 2), r3 = seededRandom(idx * 4 + 3);
+            const t = (localT - at - idx * stagger * (0.5 + r3)) / dur;
+            let dx = 0, dy = 0, rot = 0;
+            if (t <= 0) { const sh = pre * pre * 4; dx = Math.sin(localT * 70 + idx) * sh; dy = Math.cos(localT * 63 + idx) * sh; }
+            else {
+              const landY = floorY - o.fontSize * 0.1 - r3 * 10;
+              dy = (landY - y) * easeOutBounce(t);
+              dx = (r1 - 0.5) * 120 * easeOutCubic(t);
+              rot = (r2 - 0.5) * 1.8 * easeOutCubic(t);
+            }
+            ctx.save();
+            ctx.translate(x + w / 2 + dx, y + dy); ctx.rotate(rot);
+            ctx.textAlign = 'center'; ctx.fillText(ch, 0, 0);
+            ctx.restore();
+          });
+          ctx.restore();
+        },
+
+        // 붕괴/파괴: 금이 가다가 파편(삼각형 조각)으로 부서져 흩어짐
+        //  opts: shatterAt(초), duration(1.5), shardSize(90), gravity(2400), impactX, impactY
+        textShatter(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 150, fontWeight: '900' });
+          if (localT < o.startDelay) return;
+          const at = o.shatterAt ?? (o.startDelay + 1.0), dur = o.duration ?? 1.5, g = o.gravity ?? 2400;
+          const ix = o.impactX ?? cx, iy = o.impactY ?? cy;
+          const t = localT - at;
+
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          const aIn = clamp((localT - o.startDelay) / 0.3);
+          if (t < 0) {
+            ctx.globalAlpha *= aIn;
+            drawStatic(ctx, b, cx, cy, o.align);
+            const cp = clamp((t + 0.35) / 0.35);
+            if (cp > 0) {
+              ctx.strokeStyle = o.crackColor || '#C85A32'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+              for (let k = 0; k < 9; k++) {
+                const ang = seededRandom(k * 5 + 1) * Math.PI * 2, len = (b.maxW * 0.35 + seededRandom(k * 5 + 2) * b.maxW * 0.25) * cp;
+                ctx.beginPath(); ctx.moveTo(ix, iy);
+                let px = ix, py = iy;
+                for (let sgm = 1; sgm <= 5; sgm++) {
+                  const d = len * sgm / 5, jit = (seededRandom(k * 31 + sgm) - 0.5) * 0.5;
+                  px = ix + Math.cos(ang + jit) * d; py = iy + Math.sin(ang + jit) * d; ctx.lineTo(px, py);
+                }
+                ctx.stroke();
+              }
+            }
+            ctx.restore(); return;
+          }
+
+          const off = getLiquidCanvas(), octx = off.getContext('2d');
+          octx.setTransform(1, 0, 0, 1, 0, 0); octx.globalCompositeOperation = 'source-over'; octx.globalAlpha = 1;
+          octx.clearRect(0, 0, 1920, 1080);
+          const ob = prepText(octx, o, text);
+          drawStatic(octx, ob, cx, cy, o.align);
+
+          let x0 = Math.max(0, Math.floor(cx - b.maxW / 2 - 20)), y0 = Math.max(0, Math.floor(cy - b.totalH / 2 - 20));
+          const w = Math.min(1920 - x0, Math.ceil(b.maxW + 40)), h = Math.min(1080 - y0, Math.ceil(b.totalH + 40));
+          const size = o.shardSize ?? 90, cols = Math.max(3, Math.round(w / size)), rows = Math.max(2, Math.round(h / size));
+          const cw = w / cols, ch = h / rows;
+          const V = [];
+          for (let j = 0; j <= rows; j++) {
+            V[j] = [];
+            for (let i = 0; i <= cols; i++) {
+              const edge = i === 0 || j === 0 || i === cols || j === rows;
+              const jx = edge ? 0 : (seededRandom((j * 97 + i) * 2 + 1) - 0.5) * cw * 0.7;
+              const jy = edge ? 0 : (seededRandom((j * 97 + i) * 2 + 2) - 0.5) * ch * 0.7;
+              V[j][i] = [x0 + i * cw + jx, y0 + j * ch + jy];
+            }
+          }
+          const maxD = Math.hypot(w, h) / 2 || 1;
+          const baseA = ctx.globalAlpha;
+          let n = 0;
+          for (let j = 0; j < rows; j++) {
+            for (let i = 0; i < cols; i++) {
+              const tris = [[V[j][i], V[j][i + 1], V[j + 1][i + 1]], [V[j][i], V[j + 1][i + 1], V[j + 1][i]]];
+              tris.forEach(tri => {
+                n++;
+                const gx = (tri[0][0] + tri[1][0] + tri[2][0]) / 3, gy = (tri[0][1] + tri[1][1] + tri[2][1]) / 3;
+                const r1 = seededRandom(n * 3 + 1), r2 = seededRandom(n * 3 + 2), r3 = seededRandom(n * 3 + 3);
+                const dist = Math.hypot(gx - ix, gy - iy);
+                const tt = t - (dist / maxD) * 0.25;
+                let dx = 0, dy = 0, rot = 0, a = 1;
+                if (tt > 0) {
+                  const vx = ((gx - ix) / maxD) * 520 * (0.5 + r1), vy0 = -260 * r2;
+                  dx = vx * tt; dy = vy0 * tt + 0.5 * g * tt * tt; rot = (r3 - 0.5) * 7 * tt;
+                  a = 1 - clamp(tt / dur);
+                }
+                if (a <= 0) return;
+                ctx.save();
+                ctx.globalAlpha = baseA * a;
+                ctx.translate(gx + dx, gy + dy); ctx.rotate(rot); ctx.translate(-gx, -gy);
+                ctx.beginPath(); ctx.moveTo(tri[0][0], tri[0][1]); ctx.lineTo(tri[1][0], tri[1][1]); ctx.lineTo(tri[2][0], tri[2][1]); ctx.closePath();
+                ctx.clip();
+                ctx.drawImage(off, x0, y0, w, h, x0, y0, w, h);
+                ctx.restore();
+              });
+            }
+          }
+          ctx.restore();
+        },
+
+        // 아이콘: 벡터 아이콘 그리기 (이미지 에셋 불필요). HF_FX.iconNames 에 전체 이름 목록
+        //  사용: HF_FX.icon(ctx, 'check', x, y, 160, localT, { color, bg:'circle'|'rounded', anim:'pop'|'bounce'|'spin'|'fade'|'none' })
+        //  opts: color('#C85A32'), startDelay, duration(0.5), bg, bgColor('#FFFDF9'), bgBorder, lineWidth(0.16), outAt
+        icon(ctx, name, cx, cy, size, localT, opts = {}) {
+          const fn = ICON_FN[name];
+          if (!fn) return;
+          const o = Object.assign({ color: '#C85A32', startDelay: 0, duration: 0.5, anim: 'pop', bg: null, bgColor: '#FFFDF9', bgBorder: '#DCD3C1', lineWidth: 0.16 }, opts);
+          const t = (localT - o.startDelay) / o.duration;
+          if (t <= 0) return;
+          const outE = easeInOutCubic(outProgress(localT, o));
+          if (outE >= 1) return;
+          let sc = 1, rot = 0;
+          if (o.anim === 'pop') sc = easeOutBack(t);
+          else if (o.anim === 'bounce') sc = easeOutBounce(t);
+          else if (o.anim === 'spin') { sc = easeOutCubic(t); rot = (1 - easeOutCubic(t)) * Math.PI * 1.5; }
+          sc *= 1 + 0.15 * outE;
+
+          ctx.save();
+          ctx.globalAlpha *= clamp(t * 3) * (1 - outE);
+          ctx.translate(cx, cy);
+          let k = size / 2;
+          if (o.bg) {
+            const r = size * 0.5 * sc;
+            ctx.fillStyle = o.bgColor; ctx.strokeStyle = o.bgBorder; ctx.lineWidth = 2;
+            ctx.beginPath();
+            if (o.bg === 'rounded') ctx.roundRect(-r, -r, r * 2, r * 2, r * 0.3); else ctx.arc(0, 0, r, 0, Math.PI * 2);
+            ctx.fill(); ctx.stroke();
+            k = size * 0.3;
+          }
+          ctx.scale(k * sc, k * sc);
+          ctx.rotate(rot);
+          ctx.lineWidth = o.lineWidth; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+          ctx.strokeStyle = o.color; ctx.fillStyle = o.color;
+          ctx.setLineDash([]);
+          fn(ctx);
+          ctx.restore();
+        },
+        iconNames: Object.keys(ICON_FN),
+
+        // 타임라인 진행바 (시간 텍스트 없음!). 영상 하단/상단에 얇게 지나가는 바
+        //  opts: position('bottom'|'top'), height(8), color('#C85A32'), trackColor('#DCD3C1')
+        timelineBar(ctx, t, duration, opts = {}) {
+          const { position = 'bottom', height = 8, color = '#C85A32', trackColor = '#DCD3C1' } = opts;
+          const y = position === 'top' ? 0 : 1080 - height, pct = clamp(t / Math.max(0.001, duration));
+          ctx.save();
+          ctx.globalAlpha *= 0.6; ctx.fillStyle = trackColor; ctx.fillRect(0, y, 1920, height);
+          ctx.globalAlpha = 1; ctx.fillStyle = color; ctx.fillRect(0, y, 1920 * pct, height);
+          ctx.beginPath(); ctx.arc(1920 * pct, y + height / 2, height * 0.9, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        },
+
+        // 문맥(mood)별 추천 효과 목록 (읽기 전용)
+        effectMap: EFFECT_MAP,
+
+        // 장면 mood 배열 → 연속 중복 없는 효과 배정표 반환. 코드 최상단에서 1회 호출.
+        //  planEffects(['title','negation','growth']) → [{fx:'kineticTitle',opts:{}}, ...]
+        planEffects(moods) {
+          const plan = [];
+          moods.forEach((m, i) => {
+            const mood = typeof m === 'string' ? m : (m.mood || 'calm');
+            const list = (EFFECT_MAP[mood] || EFFECT_MAP.calm).map(_fxEntry);
+            const prev = plan[i - 1] ? plan[i - 1].fx : null, prev2 = plan[i - 2] ? plan[i - 2].fx : null;
+            let pick = null;
+            for (let k = 0; k < list.length && !pick; k++) {
+              const c = list[(i + k) % list.length];
+              if (c.fx !== prev && c.fx !== prev2) pick = c;
+            }
+            if (!pick) for (let k = 0; k < list.length && !pick; k++) { const c = list[(i + k) % list.length]; if (c.fx !== prev) pick = c; }
+            plan.push(pick || list[i % list.length]);
+          });
+          return plan;
+        },
+
+        // 효과 이름(또는 planEffects 항목)으로 텍스트 효과 호출. textMorph 는 text 에 ['A','B'] 배열을 넘김
+        //  textFx('bounceText', ctx, '문장', cx, cy, localT, opts)  /  textFx(plan[i], ctx, '문장', cx, cy, localT)
+        textFx(fx, ctx, text, cx, cy, localT, opts = {}) {
+          const e = _fxEntry(fx), fn = this[e.fx];
+          if (typeof fn !== 'function') return;
+          const merged = Object.assign({}, e.opts, opts);
+          if (e.fx === 'textMorph') fn.call(this, ctx, text, null, cx, cy, localT, merged);
+          else fn.call(this, ctx, text, cx, cy, localT, merged);
+        },
+
+        // =====================================================================
         // [B] 화면전환 5종
         // =====================================================================
         wipe(ctx, progress, mode = 'out', color = '#C85A32') {
@@ -2170,14 +3218,29 @@
       reader.readAsText(file, 'UTF-8');
     };
 
+    // 모든 오디오를 48kHz 로 통일해서 디코딩 (샘플레이트가 다르면 믹싱 때 빨리 재생되는 문제 방지)
+    const EXPORT_SR = 48000;
     async function decodeAudioFile(file) {
       const tempCtx = new (window.AudioContext || window.webkitAudioContext)();
-      return await tempCtx.decodeAudioData(await file.arrayBuffer());
+      try {
+        const decoded = await tempCtx.decodeAudioData(await file.arrayBuffer());
+        if (decoded.sampleRate === EXPORT_SR) return decoded;
+        const off = new OfflineAudioContext(Math.min(2, decoded.numberOfChannels), Math.ceil(decoded.duration * EXPORT_SR), EXPORT_SR);
+        const src = off.createBufferSource(); src.buffer = decoded; src.connect(off.destination); src.start(0);
+        return await off.startRendering();
+      } finally { if (tempCtx.close) tempCtx.close(); }
+    }
+    // 영상 길이 = 음성 길이와 SRT 마지막 시각 중 더 긴 쪽 (올림)
+    function autoDuration() {
+      const v = voiceBuffer ? voiceBuffer.duration : 0;
+      const sEnd = srtItems.length ? Math.max(...srtItems.map(i => i.end)) : 0;
+      const d = Math.max(v, sEnd);
+      if (d > 0) { duration = Math.ceil(d); durInput.value = duration; scrubber.max = duration; }
     }
     document.getElementById('voiceInput').onchange = async (e) => {
       const file = e.target.files[0]; if (!file) return;
       voiceEl = new Audio(URL.createObjectURL(file)); voiceBuffer = await decodeAudioFile(file);
-      duration = Math.ceil(voiceBuffer.duration); durInput.value = duration; scrubber.max = duration;
+      autoDuration();
       currentTime = 0; updateUI();
       const b = document.getElementById('badgeVoice'); b.textContent = `음성: ${duration}초`; b.classList.add('loaded');
       statusMsg.textContent = `🎙️ 성우 음성 로드 완료 (${file.name})`;
@@ -2189,20 +3252,32 @@
       statusMsg.textContent = `🎵 BGM 로드 완료`;
     };
     function parseSrtTime(str) {
-      const [h, m, rest] = str.trim().split(':'); const [s, ms] = rest.split(',');
-      return parseInt(h) * 3600 + parseInt(m) * 60 + parseInt(s) + parseInt(ms) / 1000;
+      const [h, m, rest] = str.trim().replace('.', ',').split(':'); const [sec, ms] = rest.split(',');
+      return parseInt(h) * 3600 + parseInt(m) * 60 + parseInt(sec) + (parseInt((ms || '0').padEnd(3, '0').slice(0, 3)) || 0) / 1000;
+    }
+    // 화면 자막에 "SRT#3", "(12.5초 부분)" 같은 관리용 문구/타임코드/태그가 섞이지 않도록 제거
+    function cleanCaptionText(str) {
+      return String(str)
+        .replace(/<[^>]+>/g, '').replace(/\{\\[^}]*\}/g, '')
+        .replace(/\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->\s*\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}/g, '')
+        .replace(/\bSRT\s*[#№]?\s*\d+\s*(?:[\[\(（][^\]\)）]*[\]\)）])?\s*(?:\d+(?:[.,]\d+)?\s*(?:초|s|sec)\s*(?:부분|구간)?)?/gi, '')
+        .replace(/[\[\(（]\s*[\]\)）]/g, '')
+        .replace(/\s+/g, ' ').trim();
     }
     document.getElementById('srtInput').onchange = (e) => {
       const file = e.target.files[0]; if (!file) return;
       const reader = new FileReader();
       reader.onload = (ev) => {
-        const blocks = ev.target.result.replace(/\r/g, '').trim().split('\n\n');
-        srtItems = blocks.map(blk => {
-          const lines = blk.split('\n'); if (lines.length < 3) return null;
-          const [startStr, endStr] = lines[1].split('-->');
-          return { start: parseSrtTime(startStr), end: parseSrtTime(endStr), text: lines.slice(2).join(' ') };
-        }).filter(Boolean);
+        const raw = ev.target.result.replace(/^\uFEFF/, '').replace(/\r/g, '').trim();
+        srtItems = raw.split(/\n\s*\n/).map(blk => {
+          const lines = blk.split('\n').map(l => l.trim());
+          const ti = lines.findIndex(l => l.includes('-->')); if (ti < 0) return null;
+          const [startStr, endStr] = lines[ti].split('-->');
+          const text = cleanCaptionText(lines.slice(ti + 1).join(' '));
+          return { start: parseSrtTime(startStr), end: parseSrtTime(endStr), text };
+        }).filter(it => it && it.text);
         const b = document.getElementById('badgeSrt'); b.textContent = `SRT: ${srtItems.length}문장`; b.classList.add('loaded');
+        autoDuration();
         updateUI(); statusMsg.textContent = `💬 SRT 자막 ${srtItems.length}개 동기화 완료`;
       };
       reader.readAsText(file, 'UTF-8');
