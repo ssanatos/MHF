@@ -109,7 +109,7 @@
     </div>
 
     <div class="group">
-      <span id="badgeFx" class="badge loaded">HF_FX Full Suite (Typo 37 + Num 12 + Icon 77)</span>
+      <span id="badgeFx" class="badge loaded">HF_FX Full Suite (Typo 37 + Num 12 + Icon 77 + FX 8)</span>
       <span id="badgeHtml" class="badge">HTML 미로드</span>
       <span id="badgeVoice" class="badge">음성 없음</span>
       <span id="badgeBgm" class="badge">BGM 없음</span>
@@ -125,7 +125,7 @@
       <div style="font-size: 42px;">📜</div>
       <div style="font-size: 18px; color: #1e1b18; font-weight: 800;">HyperFrames Studio PRO (Ivory Editorial & AE Motion Engine)</div>
       <div style="font-size: 13px; line-height: 1.6;">
-        AI HTML을 불러오면 <b>화면전환 5종 + AE 타이포 37종 + 아이콘 77종 + 숫자 모션 12종 + 차트 8종</b>이 연결됩니다.<br/>
+        AI HTML을 불러오면 <b>화면전환 5종 + AE 타이포 37종 + 아이콘 77종 + AE 이펙트 8종 + 숫자 모션 12종 + 차트 8종</b>이 연결됩니다.<br/>
         이미지 파일들을 이 화면에 드래그 앤 드롭하면 <code>asset://파일명</code>으로 자동 합성됩니다.
       </div>
     </div>
@@ -166,7 +166,7 @@
 
   <script>
     // =========================================================================
-    // [CORE ENGINE] 모션 그래픽 + 화면전환 + 차트 8종 + AE 타이포 37종 + 아이콘 77종 + 숫자 모션 12종
+    // [CORE ENGINE] 모션 그래픽 + 화면전환 + 차트 8종 + AE 타이포 37종 + 아이콘 77종 + AE 이펙트 8종 + 숫자 모션 12종
     // =========================================================================
     function createHF_FX() {
       const clamp = (v, min = 0, max = 1) => Math.min(Math.max(v, min), max);
@@ -548,7 +548,7 @@
         negation:  ['strikeThrough', 'crossOutX'],
         question:  ['typewriter', 'blurTextReveal', { fx: 'textMaskReveal', opts: { shape: 'diamond' } }],
         calm:      [{ fx: 'fadeInOut', opts: { out: false } }, 'lineByLine', 'wordByWord', 'minimalText'],
-        energetic: ['bounceText', { fx: 'slideInOut', opts: { from: 'left', out: false } }, 'textWave', { fx: 'charByChar', opts: { effect: 'pop' } }],
+        energetic: [{ fx: 'textAnimator', opts: { position: { x: 0, y: 120 }, rotation: -25, scale: 0.4, order: 'random', spread: 0.8, ease: 'back' } }, 'bounceText', { fx: 'slideInOut', opts: { from: 'left', out: false } }, 'textWave', { fx: 'charByChar', opts: { effect: 'pop' } }],
         tech:      ['digitalHUDText', 'glitchText', 'typewriter', 'neonText'],
         change:    ['liquidTypography', 'textStretch', { fx: 'textWipe', opts: { direction: 'left' } }, { fx: 'textMaskReveal', opts: { shape: 'blinds' } }],
         warning:   ['glitchText', { fx: 'textStretch', opts: { pulse: 0.08 } }, 'neonText'],
@@ -556,9 +556,93 @@
         elegant:   ['strokeWriteOn', 'outlineText', 'textReflection', 'editorialText'],
         flow:      ['liquidTypography', 'textWave', 'textPathAnimation'],
         depth3d:   ['text3DRotation', 'textExtrusion', 'metallic3DText'],
-        sequence:  ['wordByWord', 'lineByLine', 'charByChar']
+        sequence:  [{ fx: 'textAnimator', opts: { unit: 'word', position: { x: 0, y: 60 }, blur: 14, spread: 0.9 } }, 'wordByWord', 'lineByLine', 'charByChar']
       };
       const _fxEntry = e => typeof e === 'string' ? { fx: e, opts: {} } : { fx: e.fx, opts: e.opts || {} };
+
+      // ---------------------------------------------------------------------
+      // [AE 이펙트 공용 헬퍼] Fractal Noise / Transform / Gradient Wipe / Echo / Bulge / Roughen / Stroke / Text Animator
+      // ---------------------------------------------------------------------
+      function _hash3(ix, iy, iz) {
+        let h = (Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(iz, 1274126177)) | 0;
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        h ^= h >>> 16;
+        return (h >>> 0) / 4294967296;
+      }
+      function _valueNoise3(x, y, z) {
+        const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+        const fx = x - ix, fy = y - iy, fz = z - iz;
+        const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz);
+        const L = (a, b, t) => a + (b - a) * t;
+        return L(
+          L(L(_hash3(ix, iy, iz), _hash3(ix + 1, iy, iz), u), L(_hash3(ix, iy + 1, iz), _hash3(ix + 1, iy + 1, iz), u), v),
+          L(L(_hash3(ix, iy, iz + 1), _hash3(ix + 1, iy, iz + 1), u), L(_hash3(ix, iy + 1, iz + 1), _hash3(ix + 1, iy + 1, iz + 1), u), v),
+          w);
+      }
+      function _rgb(h, fallback) {
+        if (typeof h !== 'string' || h[0] !== '#') return fallback || [255, 255, 255];
+        h = h.slice(1);
+        if (h.length === 3) h = h.split('').map(c => c + c).join('');
+        const n = parseInt(h, 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      }
+      const _easeByName = {
+        linear: t => clamp(t), easeIn: easeInCubic, easeOut: easeOutCubic, easeInOut: easeInOutCubic,
+        out: easeOutCubic, inOut: easeInOutCubic, back: easeOutBack, bounce: easeOutBounce, elastic: easeOutElastic, expo: easeOutExpo
+      };
+      const _getEase = e => typeof e === 'function' ? e : (_easeByName[e] || easeInOutCubic);
+
+      // 이미지 연산용 보조 캔버스 캐시
+      const _fxCanvases = {};
+      function _fxCanvas(key, w, h) {
+        let c = _fxCanvases[key];
+        if (!c) { c = _fxCanvases[key] = document.createElement('canvas'); }
+        if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+        return c;
+      }
+      // Roughen Edges 용 정적 변위 노이즈 테이블 (256x256)
+      let _roughTab = null;
+      function _getRoughTab() {
+        if (_roughTab) return _roughTab;
+        const N = 256, A = new Float32Array(N * N), B = new Float32Array(N * N);
+        for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+          A[y * N + x] = _hash3(x, y, 11); B[y * N + x] = _hash3(x, y, 29);
+        }
+        _roughTab = { N, A, B };
+        return _roughTab;
+      }
+      // 스트로크 경로 생성: 하위 경로(polyline) 배열 반환
+      function _strokePaths(o) {
+        const cx = o.cx ?? 960, cy = o.cy ?? 540, shape = o.shape || 'line';
+        const sz = o.size ?? 200, N = 96;
+        const P = [];
+        if (Array.isArray(o.points)) return Array.isArray(o.points[0][0]) ? o.points : [o.points];
+        switch (shape) {
+          case 'circle': { const r = o.r ?? sz; const q = []; for (let i = 0; i <= N; i++) { const a = -Math.PI / 2 + Math.PI * 2 * i / N; q.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); } P.push(q); break; }
+          case 'ellipse': { const rx = o.rx ?? sz * 1.4, ry = o.ry ?? sz * 0.8; const q = []; for (let i = 0; i <= N; i++) { const a = -Math.PI / 2 + Math.PI * 2 * i / N; q.push([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]); } P.push(q); break; }
+          case 'rect': { const w = o.w ?? sz * 2.4, h = o.h ?? sz * 1.4; P.push([[cx - w / 2, cy - h / 2], [cx + w / 2, cy - h / 2], [cx + w / 2, cy + h / 2], [cx - w / 2, cy + h / 2], [cx - w / 2, cy - h / 2]]); break; }
+          case 'triangle': P.push([[cx, cy - sz], [cx + sz * 0.95, cy + sz * 0.7], [cx - sz * 0.95, cy + sz * 0.7], [cx, cy - sz]]); break;
+          case 'star': { const q = []; for (let i = 0; i <= 5; i++) { const a = -Math.PI / 2 + ((i * 2) % 5) * Math.PI * 2 / 5; q.push([cx + Math.cos(a) * sz, cy + Math.sin(a) * sz]); } P.push(q); break; }
+          case 'heart': { const q = []; for (let i = 0; i <= N; i++) { const t = Math.PI * 2 * i / N; q.push([cx + sz * 0.06 * 16 * Math.pow(Math.sin(t), 3), cy - sz * 0.06 * (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) + sz * 0.05]); } P.push(q); break; }
+          case 'check': P.push([[cx - sz * 0.8, cy + sz * 0.05], [cx - sz * 0.25, cy + sz * 0.6], [cx + sz * 0.9, cy - sz * 0.6]]); break;
+          case 'cross': P.push([[cx - sz * 0.7, cy - sz * 0.7], [cx + sz * 0.7, cy + sz * 0.7]]); P.push([[cx + sz * 0.7, cy - sz * 0.7], [cx - sz * 0.7, cy + sz * 0.7]]); break;
+          case 'spiral': { const q = []; for (let i = 0; i <= 200; i++) { const u = i / 200, a = -Math.PI / 2 + u * Math.PI * 6; q.push([cx + Math.cos(a) * sz * u, cy + Math.sin(a) * sz * u]); } P.push(q); break; }
+          case 'wave': case 'underline': {
+            const x1 = o.x1 ?? cx - sz * 2, x2 = o.x2 ?? cx + sz * 2, amp = o.amplitude ?? (shape === 'wave' ? sz * 0.25 : 6), q = [];
+            for (let i = 0; i <= 80; i++) { const u = i / 80; q.push([x1 + (x2 - x1) * u, cy + Math.sin(u * Math.PI * (shape === 'wave' ? 6 : 3)) * amp - (shape === 'underline' ? u * 8 : 0)]); }
+            P.push(q); break;
+          }
+          case 'arrow': {
+            const x1 = o.x1 ?? cx - sz * 2, y1 = o.y1 ?? cy, x2 = o.x2 ?? cx + sz * 2, y2 = o.y2 ?? cy;
+            const a = Math.atan2(y2 - y1, x2 - x1), hd = sz * 0.3;
+            P.push([[x1, y1], [x2, y2]]);
+            P.push([[x2 - Math.cos(a - 0.5) * hd, y2 - Math.sin(a - 0.5) * hd], [x2, y2], [x2 - Math.cos(a + 0.5) * hd, y2 - Math.sin(a + 0.5) * hd]]);
+            break;
+          }
+          default: { const x1 = o.x1 ?? cx - sz * 2, y1 = o.y1 ?? cy, x2 = o.x2 ?? cx + sz * 2, y2 = o.y2 ?? cy; P.push([[x1, y1], [x2, y2]]); }
+        }
+        return P;
+      }
 
       const IVORY_PALETTE = ['#C85A32', '#2A6F56', '#2B4C6F', '#D99B26', '#7C3AED', '#475569'];
 
@@ -2649,6 +2733,321 @@
         },
 
         // =====================================================================
+        // [I] AE 이펙트 8종 — Fractal Noise / Transform / Gradient Wipe / Echo / Bulge / Roughen Edges / Stroke / Text Animator
+        // =====================================================================
+
+        // 28. Fractal Noise: 구름·연기·노이즈 생성 (저해상도 fBm 을 업스케일해서 합성)
+        //  사용: HF_FX.fractalNoise(ctx, t, { mode:'clouds'|'smoke'|'noise', color, color2, alpha, x,y,w,h, scale, octaves, speed, evolution })
+        fractalNoise(ctx, t, opts = {}) {
+          const o = Object.assign({ x: 0, y: 0, w: 1920, h: 1080, scale: 3, octaves: 5, speed: 0.12, evolution: 0.25, angle: 0,
+            color: '#FFFFFF', color2: null, alpha: 0.5, threshold: 0.38, contrast: 2.4, mode: 'clouds', resolution: 160, blend: 'source-over', seed: 0 }, opts);
+          const rw = Math.max(8, Math.round(o.resolution)), rh = Math.max(8, Math.round(o.resolution * o.h / o.w));
+          const cv = _fxCanvas('fractal', rw, rh), fc = cv.getContext('2d');
+          const img = fc.createImageData(rw, rh), d = img.data;
+          const c1 = _rgb(o.color), c2 = o.color2 ? _rgb(o.color2) : c1;
+          const ang = o.angle * Math.PI / 180;
+          const dx = Math.cos(ang) * t * o.speed, dy = (o.mode === 'smoke' ? -1 : Math.sin(ang)) * t * o.speed * (o.mode === 'smoke' ? 1.4 : 1);
+          const frame = Math.floor(t * 24);
+          for (let j = 0; j < rh; j++) {
+            for (let i = 0; i < rw; i++) {
+              let n, a;
+              if (o.mode === 'noise') { n = _hash3(i + o.seed, j, frame); a = n; }
+              else {
+                const u = i / rw * o.scale + dx + o.seed * 17, v = j / rw * o.scale + dy;
+                let sum = 0, amp = 1, freq = 1, norm = 0;
+                for (let k = 0; k < o.octaves; k++) {
+                  let val = _valueNoise3(u * freq, v * freq, t * o.evolution * (1 + k * 0.4) + k * 3.1);
+                  if (o.mode === 'smoke') val = Math.abs(val * 2 - 1);
+                  sum += val * amp; norm += amp; amp *= 0.5; freq *= 2;
+                }
+                n = sum / norm;
+                a = clamp((n - o.threshold) * o.contrast);
+              }
+              const m = clamp(n), q = (j * rw + i) * 4;
+              d[q] = c1[0] + (c2[0] - c1[0]) * m; d[q + 1] = c1[1] + (c2[1] - c1[1]) * m; d[q + 2] = c1[2] + (c2[2] - c1[2]) * m;
+              d[q + 3] = 255 * a * o.alpha;
+            }
+          }
+          fc.putImageData(img, 0, 0);
+          ctx.save();
+          ctx.globalCompositeOperation = o.blend;
+          ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(cv, 0, 0, rw, rh, o.x, o.y, o.w, o.h);
+          ctx.restore();
+        },
+
+        // 34. Transform: 위치·크기·회전·투명도 애니메이션 (drawFn 안에 그린 것에 적용)
+        //  사용: HF_FX.transform(ctx, lt, { from:{x,y,scale,rotation,opacity}, to:{...}, delay, duration, ease, anchor:[ax,ay] }, () => { …그리기… })
+        //        keyframes: [{ t, x, y, scale|scaleX|scaleY, rotation(도), opacity, ease }] 도 가능. 위치는 anchor 가 놓일 좌표(기본 anchor=[960,540])
+        transform(ctx, localT, opts = {}, drawFn) {
+          const o = opts || {};
+          const [ax, ay] = o.anchor || [960, 540];
+          const norm = (src, prev) => {
+            const r = Object.assign({}, prev);
+            if (!src) return r;
+            if (src.x !== undefined) r.x = src.x; if (src.y !== undefined) r.y = src.y;
+            if (src.scale !== undefined) { r.scaleX = src.scale; r.scaleY = src.scale; }
+            if (src.scaleX !== undefined) r.scaleX = src.scaleX; if (src.scaleY !== undefined) r.scaleY = src.scaleY;
+            if (src.rotation !== undefined) r.rotation = src.rotation; if (src.opacity !== undefined) r.opacity = src.opacity;
+            return r;
+          };
+          const def = { x: ax, y: ay, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1 };
+          const mix = (a, b, p) => { const r = {}; for (const k in a) r[k] = a[k] + (b[k] - a[k]) * p; return r; };
+          let st;
+          if (Array.isArray(o.keyframes) && o.keyframes.length) {
+            const kfs = o.keyframes.slice().sort((a, b) => a.t - b.t);
+            let cur = norm(kfs[0], def); const states = kfs.map(k => (cur = norm(k, cur)));
+            if (localT <= kfs[0].t) st = states[0];
+            else if (localT >= kfs[kfs.length - 1].t) st = states[states.length - 1];
+            else {
+              let k = 0; while (k < kfs.length - 2 && localT > kfs[k + 1].t) k++;
+              const span = (kfs[k + 1].t - kfs[k].t) || 1;
+              st = mix(states[k], states[k + 1], _getEase(kfs[k + 1].ease || o.ease)((localT - kfs[k].t) / span));
+            }
+          } else {
+            const from = norm(o.from, def), to = norm(o.to, from);
+            st = mix(from, to, _getEase(o.ease)((localT - (o.delay || 0)) / (o.duration ?? 1)));
+          }
+          ctx.save();
+          ctx.globalAlpha *= clamp(st.opacity);
+          ctx.translate(st.x, st.y);
+          ctx.rotate(st.rotation * Math.PI / 180);
+          ctx.scale(st.scaleX, st.scaleY);
+          ctx.translate(-ax, -ay);
+          if (typeof drawFn === 'function') drawFn(localT, st);
+          ctx.restore();
+          return st;
+        },
+
+        // 38. Gradient Wipe: 그라데이션 경계로 부드럽게 덮거나(out) 걷어냄(in) — 장면 전환용
+        //  opts: mode('out'|'in'), direction('right'|'left'|'down'|'up'|'diag'|'radial'|'radialIn'), softness(0.4), color, color2
+        //  applySceneTransition 의 inType/outType 에 'gradient' 도 사용 가능
+        gradientWipe(ctx, progress, opts = {}) {
+          const { mode = 'out', direction = 'right', softness = 0.4, color = '#C85A32', color2 = null } = opts;
+          const p = easeInOutCubic(progress);
+          if ((mode === 'out' && p <= 0) || (mode === 'in' && p >= 1)) return;
+          const soft = Math.max(0.02, softness), front = p * (1 + soft) - soft;
+          const A = _rgb(color), B = color2 ? _rgb(color2) : A, N = 28;
+          const radial = direction === 'radial' || direction === 'radialIn';
+          const rev = direction === 'radialIn';
+          let g;
+          if (radial) g = ctx.createRadialGradient(960, 540, 0, 960, 540, Math.hypot(960, 540));
+          else if (direction === 'left') g = ctx.createLinearGradient(1920, 0, 0, 0);
+          else if (direction === 'down') g = ctx.createLinearGradient(0, 0, 0, 1080);
+          else if (direction === 'up') g = ctx.createLinearGradient(0, 1080, 0, 0);
+          else if (direction === 'diag') g = ctx.createLinearGradient(0, 0, 1920, 1080);
+          else g = ctx.createLinearGradient(0, 0, 1920, 0);
+          for (let i = 0; i <= N; i++) {
+            const u = i / N, uu = rev ? 1 - u : u;
+            const r = clamp((uu - front) / soft), sm = r * r * (3 - 2 * r);
+            const a = mode === 'out' ? 1 - sm : sm;
+            g.addColorStop(u, `rgba(${Math.round(A[0] + (B[0] - A[0]) * u)},${Math.round(A[1] + (B[1] - A[1]) * u)},${Math.round(A[2] + (B[2] - A[2]) * u)},${a.toFixed(3)})`);
+          }
+          ctx.save(); ctx.fillStyle = g; ctx.fillRect(0, 0, 1920, 1080); ctx.restore();
+        },
+
+        // 39. Echo: 움직임의 잔상 — drawFn(tt) 를 과거 시각으로 여러 번 겹쳐 그림
+        //  사용: HF_FX.echo(ctx, lt, { count:6, echoTime:0.05, decay:0.65, blend:'source-over'|'lighter' }, (tt) => { …시간 tt 기준으로 그리기… })
+        echo(ctx, localT, opts = {}, drawFn) {
+          const { count = 6, echoTime = 0.05, decay = 0.65, blend = 'source-over' } = opts;
+          if (typeof drawFn !== 'function') return;
+          for (let k = count; k >= 1; k--) {
+            const tt = localT - k * echoTime;
+            if (tt < 0) continue;
+            ctx.save(); ctx.globalAlpha *= Math.pow(decay, k); ctx.globalCompositeOperation = blend;
+            drawFn(tt, k); ctx.restore();
+          }
+          ctx.save(); drawFn(localT, 0); ctx.restore();
+        },
+
+        // 43. Bulge: 특정 지점을 볼록하게 확대(amount>0) 또는 오목하게(amount<0). **이미 그려진 화면 위에 마지막으로 호출**
+        //  사용: HF_FX.bulge(ctx, cx, cy, radius, amount(-0.95~0.95), { ring:true })
+        bulge(ctx, cx, cy, radius, amount = 0.6, opts = {}) {
+          const x0 = Math.max(0, Math.floor(cx - radius)), y0 = Math.max(0, Math.floor(cy - radius));
+          const x1 = Math.min(1920, Math.ceil(cx + radius)), y1 = Math.min(1080, Math.ceil(cy + radius));
+          const w = x1 - x0, h = y1 - y0;
+          if (w <= 0 || h <= 0 || Math.abs(amount) < 0.001) return;
+          let src;
+          try { src = ctx.getImageData(x0, y0, w, h); } catch (e) { return; }
+          const dst = ctx.createImageData(w, h), sd = src.data, dd = dst.data;
+          dd.set(sd);
+          const am = Math.max(-0.95, Math.min(0.95, amount));
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              const dx = x0 + x + 0.5 - cx, dy = y0 + y + 0.5 - cy, dist = Math.hypot(dx, dy);
+              if (dist >= radius) continue;
+              const r = dist / radius, k = Math.max(0.03, 1 - am * (1 - r) * (1 - r));
+              const sx = cx + dx * k - x0 - 0.5, sy = cy + dy * k - y0 - 0.5;
+              const ix = Math.floor(sx), iy = Math.floor(sy), fx = sx - ix, fy = sy - iy;
+              const cxm = Math.max(0, Math.min(w - 1, ix)), cxp = Math.max(0, Math.min(w - 1, ix + 1));
+              const cym = Math.max(0, Math.min(h - 1, iy)), cyp = Math.max(0, Math.min(h - 1, iy + 1));
+              const i00 = (cym * w + cxm) * 4, i10 = (cym * w + cxp) * 4, i01 = (cyp * w + cxm) * 4, i11 = (cyp * w + cxp) * 4, q = (y * w + x) * 4;
+              for (let c = 0; c < 4; c++) {
+                dd[q + c] = (sd[i00 + c] * (1 - fx) + sd[i10 + c] * fx) * (1 - fy) + (sd[i01 + c] * (1 - fx) + sd[i11 + c] * fx) * fy;
+              }
+            }
+          }
+          ctx.putImageData(dst, x0, y0);
+          if (opts.ring) {
+            ctx.save(); ctx.strokeStyle = opts.ringColor || 'rgba(255,255,255,0.45)'; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.arc(cx, cy, radius, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+          }
+        },
+
+        // 46. Roughen Edges: 가장자리를 거칠게(울퉁불퉁/끓는 느낌) — drawFn(c) 에 그린 모양의 외곽을 변위 노이즈로 거칠게 함
+        //  사용: HF_FX.roughenEdges(ctx, lt, { x, y, w, h, amount:6, scale:0.08, boil:8 }, (c) => { c 에 텍스트/도형 그리기 })
+        //  (x,y,w,h = 처리 영역. 좁을수록 빠름) boil=초당 갱신 횟수(0이면 정지)
+        roughenEdges(ctx, localT, opts = {}, drawFn) {
+          const o = Object.assign({ x: 0, y: 0, w: 1920, h: 1080, amount: 6, scale: 0.08, boil: 8, seed: 1 }, opts);
+          const x = Math.max(0, Math.floor(o.x)), y = Math.max(0, Math.floor(o.y));
+          const w = Math.min(1920 - x, Math.ceil(o.w)), h = Math.min(1080 - y, Math.ceil(o.h));
+          if (w <= 0 || h <= 0 || typeof drawFn !== 'function') return;
+          const A = _fxCanvas('roughA', w, h), B = _fxCanvas('roughB', w, h), actx = A.getContext('2d');
+          actx.setTransform(1, 0, 0, 1, 0, 0); actx.globalAlpha = 1; actx.globalCompositeOperation = 'source-over';
+          actx.clearRect(0, 0, w, h);
+          actx.translate(-x, -y); drawFn(actx, localT); actx.setTransform(1, 0, 0, 1, 0, 0);
+          const src = actx.getImageData(0, 0, w, h), sd = src.data;
+          const bctx = B.getContext('2d'), dst = bctx.createImageData(w, h), dd = dst.data;
+          const { N, A: TA, B: TB } = _getRoughTab();
+          const step = o.boil > 0 ? Math.floor(localT * o.boil) : 0;
+          const ox = _hash3(step, o.seed, 5) * N, oy = _hash3(step, o.seed, 9) * N;
+          const f = o.scale, amt = o.amount;
+          for (let py = 0; py < h; py++) {
+            for (let px = 0; px < w; px++) {
+              const gx = px * f + ox, gy = py * f + oy, ix = Math.floor(gx), iy = Math.floor(gy), fx = gx - ix, fy = gy - iy;
+              const i00 = (iy & 255) * N + (ix & 255), i10 = (iy & 255) * N + ((ix + 1) & 255), i01 = ((iy + 1) & 255) * N + (ix & 255), i11 = ((iy + 1) & 255) * N + ((ix + 1) & 255);
+              const nx = (TA[i00] * (1 - fx) + TA[i10] * fx) * (1 - fy) + (TA[i01] * (1 - fx) + TA[i11] * fx) * fy;
+              const ny = (TB[i00] * (1 - fx) + TB[i10] * fx) * (1 - fy) + (TB[i01] * (1 - fx) + TB[i11] * fx) * fy;
+              let sx = Math.round(px + (nx - 0.5) * 2 * amt), sy = Math.round(py + (ny - 0.5) * 2 * amt);
+              if (sx < 0) sx = 0; else if (sx >= w) sx = w - 1;
+              if (sy < 0) sy = 0; else if (sy >= h) sy = h - 1;
+              const si = (sy * w + sx) * 4, di = (py * w + px) * 4;
+              dd[di] = sd[si]; dd[di + 1] = sd[si + 1]; dd[di + 2] = sd[si + 2]; dd[di + 3] = sd[si + 3];
+            }
+          }
+          bctx.putImageData(dst, 0, 0);
+          ctx.drawImage(B, x, y);
+        },
+
+        // 47. Stroke: 선이 그려지는 애니메이션 (Trim Paths 방식)
+        //  opts: shape('line'|'underline'|'wave'|'arrow'|'circle'|'ellipse'|'rect'|'triangle'|'star'|'heart'|'check'|'cross'|'spiral'),
+        //        points([[x,y],…] 사용자 경로), svg('M0 0 L…' SVG path + length), cx, cy, size, x1,y1,x2,y2, r, w, h,
+        //        color, width, cap, delay, duration(1), ease, mode('draw'|'drawOut'|'loop'|'dash'), hold(0.6), glow, tip, fill
+        stroke(ctx, localT, opts = {}) {
+          const o = Object.assign({ color: '#C85A32', width: 8, cap: 'round', delay: 0, duration: 1, ease: 'easeInOut', mode: 'draw', hold: 0.6, glow: false, tip: false }, opts);
+          const t = localT - o.delay;
+          if (t < 0) return;
+          const ease = _getEase(o.ease);
+          let s0 = 0, s1 = 1, closed = false;
+          if (o.mode === 'draw') s1 = ease(t / o.duration);
+          else if (o.mode === 'drawOut') { s1 = ease(t / o.duration); s0 = ease((t - o.duration - o.hold) / o.duration); }
+          else if (o.mode === 'loop') { const head = (t / o.duration) % 1, len = o.length ?? 0.3; s1 = head; s0 = head - len; closed = true; }
+          if (s1 <= s0 && o.mode !== 'dash') return;
+
+          ctx.save();
+          ctx.strokeStyle = o.color; ctx.lineWidth = o.width; ctx.lineCap = o.cap; ctx.lineJoin = 'round';
+          if (o.glow) { ctx.shadowColor = o.color; ctx.shadowBlur = 18; }
+          if (o.svg && typeof Path2D !== 'undefined') {
+            const L = o.length ?? 1500, pth = new Path2D(o.svg), pp = o.mode === 'draw' || o.mode === 'drawOut' ? s1 : 1;
+            ctx.setLineDash([L, L * 10]); ctx.lineDashOffset = L * (1 - pp);
+            ctx.stroke(pth); ctx.restore(); return;
+          }
+          const paths = _strokePaths(o);
+          const lens = paths.map(pl => { let a = 0; for (let i = 1; i < pl.length; i++) a += Math.hypot(pl[i][0] - pl[i - 1][0], pl[i][1] - pl[i - 1][1]); return a; });
+          const total = lens.reduce((a, b) => a + b, 0) || 1;
+          if (o.mode === 'dash') {
+            const dl = o.dashLength ?? o.width * 2.5;
+            ctx.setLineDash([dl, dl * 0.8]); ctx.lineDashOffset = -t * (o.speed ?? 80);
+            ctx.globalAlpha *= clamp(t / 0.4);
+          }
+          let head = null;
+          const drawRange = (a, b) => {
+            let acc = 0;
+            paths.forEach((pl, pi) => {
+              const L0 = acc, L1 = acc + lens[pi]; acc = L1;
+              const from = Math.max(a * total, L0), to = Math.min(b * total, L1);
+              if (to <= from) return;
+              let run = 0, started = false;
+              ctx.beginPath();
+              for (let i = 1; i < pl.length; i++) {
+                const seg = Math.hypot(pl[i][0] - pl[i - 1][0], pl[i][1] - pl[i - 1][1]);
+                const s = L0 + run, e = s + seg; run += seg;
+                if (e <= from || s >= to || seg === 0) continue;
+                const u0 = Math.max(0, (from - s) / seg), u1 = Math.min(1, (to - s) / seg);
+                const ax = pl[i - 1][0] + (pl[i][0] - pl[i - 1][0]) * u0, ay = pl[i - 1][1] + (pl[i][1] - pl[i - 1][1]) * u0;
+                const bx = pl[i - 1][0] + (pl[i][0] - pl[i - 1][0]) * u1, by = pl[i - 1][1] + (pl[i][1] - pl[i - 1][1]) * u1;
+                if (!started) { ctx.moveTo(ax, ay); started = true; }
+                ctx.lineTo(bx, by); head = [bx, by];
+              }
+              ctx.stroke();
+            });
+          };
+          if (o.mode === 'dash') drawRange(0, 1);
+          else if (s0 < 0 && closed) { drawRange(0, Math.max(0, s1)); drawRange(1 + s0, 1); }
+          else drawRange(Math.max(0, s0), Math.min(1, s1));
+          if (o.fill && s1 >= 1 && o.mode === 'draw') {
+            ctx.save(); ctx.shadowBlur = 0; ctx.globalAlpha *= clamp((t - o.duration) / 0.4); ctx.fillStyle = o.fill;
+            paths.forEach(pl => { ctx.beginPath(); pl.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.fill(); });
+            ctx.restore();
+          }
+          if (o.tip && head && s1 < 1) { ctx.fillStyle = o.color; ctx.beginPath(); ctx.arc(head[0], head[1], o.width * 0.9, 0, Math.PI * 2); ctx.fill(); }
+          ctx.restore();
+        },
+
+        // 50. Text Animator: 글자/단어/줄 단위로 위치·회전·크기·투명도·블러·기울임·자간을 범위(선택기)로 애니메이션
+        //  opts: unit('char'|'word'|'line'), mode('in'|'out'|'wave'), order('forward'|'backward'|'center'|'edges'|'random'), spread(0.6),
+        //        duration(1.2), ease('out'|'back'|'bounce'|'elastic'|'expo'|'linear'),
+        //        position{x,y}, scale(수 또는 {x,y}), rotation(도), opacity(0), blur(px), skew(도), tracking(px)
+        //        ※ 속성 값은 "효과가 완전히 적용된 상태" (in 은 이 상태에서 시작해 원래 모습으로, out 은 반대)
+        textAnimator(ctx, text, cx, cy, localT, opts = {}) {
+          const o = textOpts(opts, { fontSize: 130, fontWeight: '900' });
+          const unit = o.unit || 'char', mode = o.mode || 'in', order = o.order || 'forward';
+          const spread = o.spread ?? 0.6, dur = o.duration ?? 1.2, E = _getEase(o.ease || 'out');
+          const pos = o.position || { x: 0, y: 0 };
+          const sc = typeof o.scale === 'object' && o.scale ? o.scale : { x: o.scale ?? 1, y: o.scale ?? 1 };
+          const rot = (o.rotation || 0) * Math.PI / 180, skew = (o.skew || 0) * Math.PI / 180;
+          const opa = o.opacity ?? (mode === 'wave' ? 1 : 0);
+          const outE = easeInOutCubic(outProgress(localT, o));
+
+          ctx.save();
+          const b = prepText(ctx, o, text);
+          const units = [];
+          if (unit === 'line') b.lines.forEach((l, i) => units.push({ s: l, x: lineX(b, cx, i, o.align), y: lineY(b, cy, i), w: b.widths[i] }));
+          else if (unit === 'word') eachWord(ctx, b, cx, cy, o.align, (w, x, y, ww) => units.push({ s: w, x, y, w: ww }));
+          else eachChar(ctx, b, cx, cy, o.align, (ch, x, y, w) => units.push({ s: ch, x, y, w }));
+          const n = units.length, p = clamp((localT - o.startDelay) / dur);
+          units.forEach((u, i) => {
+            const m = n > 1 ? i / (n - 1) : 0;
+            let ord;
+            if (order === 'backward') ord = 1 - m;
+            else if (order === 'center') ord = n > 1 ? Math.abs(i - (n - 1) / 2) / ((n - 1) / 2) : 0;
+            else if (order === 'edges') ord = n > 1 ? 1 - Math.abs(i - (n - 1) / 2) / ((n - 1) / 2) : 0;
+            else if (order === 'random') ord = seededRandom(i * 7 + 3);
+            else ord = m;
+            let a;
+            if (mode === 'wave') a = 0.5 + 0.5 * Math.sin(Math.PI * 2 * ((o.speed ?? 1) * (localT - o.startDelay) - ord * (o.cycles ?? 1)));
+            else {
+              const q = clamp(p * (1 + spread) - spread * ord);
+              a = mode === 'out' ? E(q) : 1 - E(q);
+            }
+            const alpha = (1 + (opa - 1) * a) * (mode === 'in' ? 1 - outE : 1);
+            if (alpha <= 0.003) return;
+            const ux = u.x + u.w / 2 + pos.x * a + (o.tracking || 0) * a * (i - (n - 1) / 2), uy = u.y + pos.y * a;
+            const blur = (o.blur || 0) * Math.max(0, a);
+            ctx.save();
+            ctx.globalAlpha *= clamp(alpha);
+            ctx.translate(ux, uy);
+            ctx.rotate(rot * a);
+            if (skew) ctx.transform(1, 0, Math.tan(skew * a), 1, 0, 0);
+            ctx.scale(Math.max(0.001, 1 + (sc.x - 1) * a), Math.max(0.001, 1 + (sc.y - 1) * a));
+            ctx.textAlign = 'center';
+            if (blur > 0.3) fillTextBlur(ctx, u.s, 0, 0, blur, o.color); else ctx.fillText(u.s, 0, 0);
+            ctx.restore();
+          });
+          ctx.restore();
+        },
+
+        // =====================================================================
         // [B] 화면전환 5종
         // =====================================================================
         wipe(ctx, progress, mode = 'out', color = '#C85A32') {
@@ -2714,6 +3113,7 @@
             if (inType === 'blinds') this.shutterBlinds(ctx, p, 'in', 12, color);
             if (inType === 'flash') this.flash(ctx, p, 'in', '#FFFDF9');
             if (inType === 'glitch') this.glitchCut(ctx, p, globalT, 'in');
+            if (inType === 'gradient') this.gradientWipe(ctx, p, { mode: 'in', color });
           }
           const rem = sceneDur - localT;
           if (rem < transDur && rem > 0 && outType !== 'none') {
@@ -2723,6 +3123,7 @@
             if (outType === 'blinds') this.shutterBlinds(ctx, p, 'out', 12, color);
             if (outType === 'flash') this.flash(ctx, p, 'out', '#FFFDF9');
             if (outType === 'glitch') this.glitchCut(ctx, p, globalT, 'out');
+            if (outType === 'gradient') this.gradientWipe(ctx, p, { mode: 'out', color });
           }
         },
 
