@@ -109,7 +109,7 @@
     </div>
 
     <div class="group">
-      <span id="badgeFx" class="badge loaded">HF_FX Full Suite (Typo 37 + Num 12 + Icon 77 + FX 8)</span>
+      <span id="badgeFx" class="badge loaded">HF_FX Full Suite (Typo 37 + Num 12 + Icon 77 + FX 8 + Blur 7)</span>
       <span id="badgeHtml" class="badge">HTML 미로드</span>
       <span id="badgeVoice" class="badge">음성 없음</span>
       <span id="badgeBgm" class="badge">BGM 없음</span>
@@ -125,7 +125,7 @@
       <div style="font-size: 42px;">📜</div>
       <div style="font-size: 18px; color: #1e1b18; font-weight: 800;">HyperFrames Studio PRO (Ivory Editorial & AE Motion Engine)</div>
       <div style="font-size: 13px; line-height: 1.6;">
-        AI HTML을 불러오면 <b>화면전환 5종 + AE 타이포 37종 + 아이콘 77종 + AE 이펙트 8종 + 숫자 모션 12종 + 차트 8종</b>이 연결됩니다.<br/>
+        AI HTML을 불러오면 <b>화면전환 5종 + AE 타이포 37종 + 아이콘 77종 + AE 이펙트 8종 + 블러 7종 + 숫자 모션 12종 + 차트 8종</b>이 연결됩니다.<br/>
         이미지 파일들을 이 화면에 드래그 앤 드롭하면 <code>asset://파일명</code>으로 자동 합성됩니다.
       </div>
     </div>
@@ -166,7 +166,7 @@
 
   <script>
     // =========================================================================
-    // [CORE ENGINE] 모션 그래픽 + 화면전환 + 차트 8종 + AE 타이포 37종 + 아이콘 77종 + AE 이펙트 8종 + 숫자 모션 12종
+    // [CORE ENGINE] 모션 그래픽 + 화면전환 + 차트 8종 + AE 타이포 37종 + 아이콘 77종 + AE 이펙트 8종 + 블러 7종 + 숫자 모션 12종
     // =========================================================================
     function createHF_FX() {
       const clamp = (v, min = 0, max = 1) => Math.min(Math.max(v, min), max);
@@ -643,6 +643,158 @@
         }
         return P;
       }
+
+      // ---------------------------------------------------------------------
+      // [블러 공용 헬퍼] 영역/레이어 블러 파이프라인 (다운스케일 → 커널 → 업스케일 합성)
+      // ---------------------------------------------------------------------
+      function _premul(d) {
+        for (let i = 0; i < d.length; i += 4) {
+          const a = d[i + 3];
+          if (a < 255) { const f = a / 255; d[i] = Math.round(d[i] * f); d[i + 1] = Math.round(d[i + 1] * f); d[i + 2] = Math.round(d[i + 2] * f); }
+        }
+      }
+      function _unpremul(d) {
+        for (let i = 0; i < d.length; i += 4) {
+          const a = d[i + 3];
+          if (a > 0 && a < 255) { const f = 255 / a; d[i] = Math.min(255, Math.round(d[i] * f)); d[i + 1] = Math.min(255, Math.round(d[i + 1] * f)); d[i + 2] = Math.min(255, Math.round(d[i + 2] * f)); }
+        }
+      }
+      function _boxH(src, dst, w, h, r) {
+        if (r <= 0) { dst.set(src); return; }
+        const div = 2 * r + 1, w4 = w * 4;
+        for (let y = 0; y < h; y++) {
+          const row = y * w4;
+          for (let c = 0; c < 4; c++) {
+            let acc = 0;
+            for (let i = -r; i <= r; i++) acc += src[row + (i < 0 ? 0 : (i >= w ? w - 1 : i)) * 4 + c];
+            for (let x = 0; x < w; x++) {
+              dst[row + x * 4 + c] = (acc / div + 0.5) | 0;
+              const xa = x + r + 1, xs = x - r;
+              acc += src[row + (xa >= w ? w - 1 : xa) * 4 + c] - src[row + (xs < 0 ? 0 : xs) * 4 + c];
+            }
+          }
+        }
+      }
+      function _boxV(src, dst, w, h, r) {
+        if (r <= 0) { dst.set(src); return; }
+        const div = 2 * r + 1, w4 = w * 4;
+        for (let x = 0; x < w; x++) {
+          for (let c = 0; c < 4; c++) {
+            const col = x * 4 + c;
+            let acc = 0;
+            for (let i = -r; i <= r; i++) acc += src[(i < 0 ? 0 : (i >= h ? h - 1 : i)) * w4 + col];
+            for (let y = 0; y < h; y++) {
+              dst[y * w4 + col] = (acc / div + 0.5) | 0;
+              const ya = y + r + 1, ys = y - r;
+              acc += src[(ya >= h ? h - 1 : ya) * w4 + col] - src[(ys < 0 ? 0 : ys) * w4 + col];
+            }
+          }
+        }
+      }
+      function _boxSizes(sigma, n) {
+        const wIdeal = Math.sqrt(12 * sigma * sigma / n + 1);
+        let wl = Math.floor(wIdeal); if (wl % 2 === 0) wl--;
+        const wu = wl + 2;
+        const m = Math.round((12 * sigma * sigma - n * wl * wl - 4 * n * wl - 3 * n) / (-4 * wl - 4));
+        const out = []; for (let i = 0; i < n; i++) out.push(i < m ? wl : wu);
+        return out;
+      }
+      function _gaussBlur(data, w, h, sigma) {
+        if (sigma < 0.3) return data;
+        const tmp = new Uint8ClampedArray(data.length);
+        _boxSizes(sigma, 3).forEach(sz => { const r = (sz - 1) / 2; _boxH(data, tmp, w, h, r); _boxV(tmp, data, w, h, r); });
+        return data;
+      }
+      function _dirBlur(data, w, h, ang, len) {
+        const N = Math.max(3, Math.min(64, Math.ceil(len))), out = new Uint8ClampedArray(data.length);
+        const ox = [], oy = [];
+        for (let k = 0; k < N; k++) { const t = (k / (N - 1) - 0.5) * len; ox.push(Math.cos(ang) * t); oy.push(Math.sin(ang) * t); }
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          let r = 0, g = 0, b = 0, a = 0;
+          for (let k = 0; k < N; k++) {
+            let sx = Math.round(x + ox[k]), sy = Math.round(y + oy[k]);
+            sx = sx < 0 ? 0 : (sx >= w ? w - 1 : sx); sy = sy < 0 ? 0 : (sy >= h ? h - 1 : sy);
+            const i = (sy * w + sx) * 4; r += data[i]; g += data[i + 1]; b += data[i + 2]; a += data[i + 3];
+          }
+          const q = (y * w + x) * 4; out[q] = r / N; out[q + 1] = g / N; out[q + 2] = b / N; out[q + 3] = a / N;
+        }
+        return out;
+      }
+      function _radialBlur(data, w, h, cx, cy, type, amount, N) {
+        const out = new Uint8ClampedArray(data.length), f = [], cs = [], sn = [];
+        for (let k = 0; k < N; k++) {
+          const u = k / (N - 1) - 0.5; f.push(1 + amount * u);
+          const a = amount * u; cs.push(Math.cos(a)); sn.push(Math.sin(a));
+        }
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          let r = 0, g = 0, b = 0, a = 0; const dx = x - cx, dy = y - cy;
+          for (let k = 0; k < N; k++) {
+            let sx, sy;
+            if (type === 'spin') { sx = cx + dx * cs[k] - dy * sn[k]; sy = cy + dx * sn[k] + dy * cs[k]; }
+            else { sx = cx + dx * f[k]; sy = cy + dy * f[k]; }
+            sx = Math.round(sx); sy = Math.round(sy);
+            sx = sx < 0 ? 0 : (sx >= w ? w - 1 : sx); sy = sy < 0 ? 0 : (sy >= h ? h - 1 : sy);
+            const i = (sy * w + sx) * 4; r += data[i]; g += data[i + 1]; b += data[i + 2]; a += data[i + 3];
+          }
+          const q = (y * w + x) * 4; out[q] = r / N; out[q + 1] = g / N; out[q + 2] = b / N; out[q + 3] = a / N;
+        }
+        return out;
+      }
+      function _lensBlur(data, w, h, radius, N, shape, boost, thr, maskFn) {
+        const out = new Uint8ClampedArray(data.length), ox = [], oy = [];
+        for (let i = 0; i < N; i++) {
+          let rr = Math.sqrt((i + 0.5) / N); const th = i * 2.39996323;
+          if (shape === 'hexagon') rr *= Math.cos(Math.PI / 6) / Math.cos((th % (Math.PI / 3)) - Math.PI / 6);
+          ox.push(Math.cos(th) * rr * radius); oy.push(Math.sin(th) * rr * radius);
+        }
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          let r = 0, g = 0, b = 0, a = 0, ws = 0;
+          for (let k = 0; k < N; k++) {
+            let sx = Math.round(x + ox[k]), sy = Math.round(y + oy[k]);
+            sx = sx < 0 ? 0 : (sx >= w ? w - 1 : sx); sy = sy < 0 ? 0 : (sy >= h ? h - 1 : sy);
+            const i = (sy * w + sx) * 4, lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            const wt = 1 + boost * Math.max(0, lum - thr) / Math.max(1, 255 - thr);
+            r += data[i] * wt; g += data[i + 1] * wt; b += data[i + 2] * wt; a += data[i + 3] * wt; ws += wt;
+          }
+          const q = (y * w + x) * 4, mk = maskFn ? maskFn(x, y) : 1;
+          out[q] = r / ws * mk; out[q + 1] = g / ws * mk; out[q + 2] = b / ws * mk; out[q + 3] = a / ws * mk;
+        }
+        return out;
+      }
+      // 영역 준비: drawFn 이 있으면 "레이어 블러", 없으면 "현재 화면 영역을 제자리 블러"
+      function _blurPrep(ctx, o, drawFn, radiusForScale) {
+        const x = Math.max(0, Math.floor(o.x ?? 0)), y = Math.max(0, Math.floor(o.y ?? 0));
+        const w = Math.min(1920 - x, Math.ceil(o.w ?? 1920)), h = Math.min(1080 - y, Math.ceil(o.h ?? 1080));
+        if (w <= 0 || h <= 0) return null;
+        let s = o.downscale;
+        if (!s) s = radiusForScale >= 40 ? 4 : (radiusForScale >= 24 ? 3 : (radiusForScale >= 12 || (w * h > 1200000 && radiusForScale >= 5) ? 2 : 1));
+        const sw = Math.max(1, Math.ceil(w / s)), sh = Math.max(1, Math.ceil(h / s));
+        let srcCanvas, sx = 0, sy = 0, L = null;
+        if (typeof drawFn === 'function') {
+          L = _fxCanvas('blurLayer', w, h);
+          const lc = L.getContext('2d'); lc.setTransform(1, 0, 0, 1, 0, 0); lc.globalAlpha = 1; lc.globalCompositeOperation = 'source-over';
+          lc.clearRect(0, 0, w, h); lc.translate(-x, -y); drawFn(lc); lc.setTransform(1, 0, 0, 1, 0, 0);
+          srcCanvas = L;
+        } else { srcCanvas = ctx.canvas; sx = x; sy = y; }
+        const S = _fxCanvas('blurSmall', sw, sh), sc = S.getContext('2d');
+        sc.setTransform(1, 0, 0, 1, 0, 0); sc.globalAlpha = 1; sc.globalCompositeOperation = 'source-over';
+        sc.clearRect(0, 0, sw, sh); sc.imageSmoothingEnabled = true; sc.imageSmoothingQuality = 'high';
+        sc.drawImage(srcCanvas, sx, sy, w, h, 0, 0, sw, sh);
+        const img = sc.getImageData(0, 0, sw, sh);
+        _premul(img.data);
+        return { x, y, w, h, s, sw, sh, S, sc, img, L, layer: L !== null };
+      }
+      function _blurCommit(ctx, r, data, sharpFirst) {
+        _unpremul(data);
+        if (data !== r.img.data) r.img.data.set(data);
+        r.sc.putImageData(r.img, 0, 0);
+        ctx.save();
+        ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+        if (r.layer && sharpFirst) ctx.drawImage(r.L, 0, 0, r.w, r.h, r.x, r.y, r.w, r.h);
+        ctx.drawImage(r.S, 0, 0, r.sw, r.sh, r.x, r.y, r.w, r.h);
+        ctx.restore();
+      }
+      const _smooth01 = v => { v = clamp(v); return v * v * (3 - 2 * v); };
 
       const IVORY_PALETTE = ['#C85A32', '#2A6F56', '#2B4C6F', '#D99B26', '#7C3AED', '#475569'];
 
@@ -2733,7 +2885,7 @@
         },
 
         // =====================================================================
-        // [I] AE 이펙트 8종 — Fractal Noise / Transform / Gradient Wipe / Echo / Bulge / Roughen Edges / Stroke / Text Animator
+        // [I] AE 이펙트 8종 + 블러 7종 — Fractal Noise / Transform / Gradient Wipe / Echo / Bulge / Roughen Edges / Stroke / Text Animator
         // =====================================================================
 
         // 28. Fractal Noise: 구름·연기·노이즈 생성 (저해상도 fBm 을 업스케일해서 합성)
@@ -3045,6 +3197,142 @@
             ctx.restore();
           });
           ctx.restore();
+        },
+
+        // =====================================================================
+        // [J] 블러 7종 — Gaussian / Fast Box / Directional / Radial / Camera Lens / Compound / CC Radial Fast
+        //  공통 사용법: 두 가지 모드
+        //   ① 제자리(post): 화면을 다 그린 뒤 마지막에 호출 → 지정 영역(x,y,w,h, 기본 전체)이 블러됨
+        //        HF_FX.gaussianBlur(ctx, { radius: 12 });
+        //   ② 레이어: 마지막 인자 drawFn(c) 안에 그린 것만 블러해서 합성 (배경은 그대로)
+        //        HF_FX.gaussianBlur(ctx, { radius: 12 }, c => { …c 에 그리기… });
+        //  radius 등을 시간(lt)의 함수로 주면 "초점이 맞춰지는/흐려지는" 애니메이션이 된다.
+        //  옵션 downscale(1|2|4) 로 품질/속도 조절 (기본: 반경에 따라 자동). 배경을 먼저 불투명하게 그린 뒤 사용할 것.
+        // =====================================================================
+
+        // 11. Gaussian Blur: 기본 흐림 (박스 3회 근사). opts: radius(표준편차 px, 8)
+        gaussianBlur(ctx, opts = {}, drawFn) {
+          const radius = opts.radius ?? 8;
+          if (radius <= 0.3) { if (typeof drawFn === 'function') drawFn(ctx); return; }
+          const r = _blurPrep(ctx, opts, drawFn, radius); if (!r) return;
+          _gaussBlur(r.img.data, r.sw, r.sh, radius / r.s);
+          _blurCommit(ctx, r, r.img.data, false);
+        },
+
+        // 12. Fast Box Blur: 빠른 박스 블러. opts: radius(8), iterations(1~3, 기본 1), direction('both'|'horizontal'|'vertical')
+        fastBoxBlur(ctx, opts = {}, drawFn) {
+          const radius = opts.radius ?? 8, iter = Math.max(1, Math.min(4, opts.iterations ?? 1)), dirn = opts.direction || 'both';
+          if (radius < 1) { if (typeof drawFn === 'function') drawFn(ctx); return; }
+          const r = _blurPrep(ctx, opts, drawFn, radius); if (!r) return;
+          const rr = Math.max(1, Math.round(radius / r.s)), d = r.img.data, tmp = new Uint8ClampedArray(d.length);
+          for (let i = 0; i < iter; i++) {
+            if (dirn !== 'vertical') { _boxH(d, tmp, r.sw, r.sh, rr); d.set(tmp); }
+            if (dirn !== 'horizontal') { _boxV(d, tmp, r.sw, r.sh, rr); d.set(tmp); }
+          }
+          _blurCommit(ctx, r, d, false);
+        },
+
+        // 13. Directional Blur: 특정 방향으로 흐려짐(모션 블러). opts: angle(도, 0=→), length(px, 40)
+        directionalBlur(ctx, opts = {}, drawFn) {
+          const len = opts.length ?? 40, ang = (opts.angle ?? 0) * Math.PI / 180;
+          if (len < 1) { if (typeof drawFn === 'function') drawFn(ctx); return; }
+          const r = _blurPrep(ctx, opts, drawFn, len / 2); if (!r) return;
+          _blurCommit(ctx, r, _dirBlur(r.img.data, r.sw, r.sh, ang, len / r.s), false);
+        },
+
+        // 14. Radial Blur: 중심점 기준 회전(spin) 또는 확대(zoom) 블러.
+        //  opts: type('zoom'|'spin'), amount(zoom: 확대 비율 0.2 / spin: 도 20), cx, cy(절대좌표, 기본 화면 중앙), samples(20)
+        radialBlur(ctx, opts = {}, drawFn) {
+          const type = opts.type === 'spin' ? 'spin' : 'zoom';
+          const amount = opts.amount ?? (type === 'spin' ? 20 : 0.2);
+          const amt = type === 'spin' ? amount * Math.PI / 180 : amount;
+          if (Math.abs(amt) < 0.001) { if (typeof drawFn === 'function') drawFn(ctx); return; }
+          const r = _blurPrep(ctx, opts, drawFn, 28); if (!r) return;
+          const cx = ((opts.cx ?? 960) - r.x) / r.s, cy = ((opts.cy ?? 540) - r.y) / r.s;
+          _blurCommit(ctx, r, _radialBlur(r.img.data, r.sw, r.sh, cx, cy, type, amt, Math.max(4, Math.min(48, opts.samples ?? 20))), false);
+        },
+
+        // 15. Camera Lens Blur: 렌즈 아웃포커싱(보케). 밝은 부분이 원/육각형으로 번짐.
+        //  opts: radius(조리개 크기 px, 16), shape('circle'|'hexagon'), boost(하이라이트 강조 3), threshold(190), samples(32),
+        //        focus:{ cx, cy, rx, ry, feather(0.5) } → 이 타원 안은 선명하게 유지(없으면 전체 블러)
+        cameraLensBlur(ctx, opts = {}, drawFn) {
+          const radius = opts.radius ?? 16;
+          if (radius < 1) { if (typeof drawFn === 'function') drawFn(ctx); return; }
+          const r = _blurPrep(ctx, opts, drawFn, radius); if (!r) return;
+          const f = opts.focus;
+          const maskFn = f ? (x, y) => {
+            const ax = x * r.s + r.x, ay = y * r.s + r.y;
+            const d = Math.hypot((ax - f.cx) / f.rx, (ay - f.cy) / f.ry);
+            return _smooth01((d - 1) / (f.feather ?? 0.5));
+          } : null;
+          const out = _lensBlur(r.img.data, r.sw, r.sh, radius / r.s, Math.max(8, Math.min(64, opts.samples ?? 32)),
+            opts.shape || 'circle', opts.boost ?? 3, opts.threshold ?? 190, maskFn);
+          _blurCommit(ctx, r, out, !!f);
+        },
+
+        // 16. Compound Blur: 다른 레이어(맵)의 밝기에 따라 블러 정도를 조절 (밝을수록 더 흐림)
+        //  opts: maxBlur(20), levels(4), map: 'topToBottom'|'bottomToTop'|'leftToRight'|'rightToLeft'|'center'(가장자리일수록 흐림)
+        //        또는 함수 (c)=>{…절대좌표로 흑백 맵 그리기…}, channel('luminance'|'alpha'), invert(false), downscale(2)
+        compoundBlur(ctx, opts = {}, drawFn) {
+          const maxBlur = opts.maxBlur ?? 20, L = Math.max(2, Math.min(6, opts.levels ?? 4));
+          const r = _blurPrep(ctx, Object.assign({ downscale: 2 }, opts), drawFn, maxBlur); if (!r) return;
+          const M = _fxCanvas('blurMap', r.w, r.h), mc = M.getContext('2d');
+          mc.setTransform(1, 0, 0, 1, 0, 0); mc.globalAlpha = 1; mc.globalCompositeOperation = 'source-over'; mc.clearRect(0, 0, r.w, r.h);
+          const mp = opts.map || 'topToBottom';
+          if (typeof mp === 'function') { mc.translate(-r.x, -r.y); mp(mc); mc.setTransform(1, 0, 0, 1, 0, 0); }
+          else {
+            let g;
+            if (mp === 'center') g = mc.createRadialGradient(r.w / 2, r.h / 2, 0, r.w / 2, r.h / 2, Math.hypot(r.w, r.h) / 2);
+            else if (mp === 'bottomToTop') g = mc.createLinearGradient(0, r.h, 0, 0);
+            else if (mp === 'leftToRight') g = mc.createLinearGradient(0, 0, r.w, 0);
+            else if (mp === 'rightToLeft') g = mc.createLinearGradient(r.w, 0, 0, 0);
+            else g = mc.createLinearGradient(0, 0, 0, r.h);
+            g.addColorStop(0, '#000'); g.addColorStop(1, '#fff');
+            mc.fillStyle = g; mc.fillRect(0, 0, r.w, r.h);
+          }
+          const Ms = _fxCanvas('blurMapSmall', r.sw, r.sh), msc = Ms.getContext('2d');
+          msc.setTransform(1, 0, 0, 1, 0, 0); msc.clearRect(0, 0, r.sw, r.sh); msc.imageSmoothingEnabled = true;
+          msc.drawImage(M, 0, 0, r.w, r.h, 0, 0, r.sw, r.sh);
+          const md = msc.getImageData(0, 0, r.sw, r.sh).data;
+
+          const base = r.img.data, levels = [base];
+          for (let k = 1; k < L; k++) { const lv = base.slice(); _gaussBlur(lv, r.sw, r.sh, (maxBlur / r.s) * k / (L - 1)); levels.push(lv); }
+          const out = new Uint8ClampedArray(base.length), alphaCh = opts.channel === 'alpha';
+          for (let i = 0; i < base.length; i += 4) {
+            let m = alphaCh ? md[i + 3] / 255 : (0.299 * md[i] + 0.587 * md[i + 1] + 0.114 * md[i + 2]) / 255;
+            if (opts.invert) m = 1 - m;
+            m = clamp(m);
+            const f = m * (L - 1), k0 = Math.floor(f), k1 = Math.min(L - 1, k0 + 1), u = f - k0, mk = clamp(m * 3);
+            for (let c = 0; c < 4; c++) out[i + c] = (levels[k0][i + c] * (1 - u) + levels[k1][i + c] * u) * mk;
+          }
+          _blurCommit(ctx, r, out, true);
+        },
+
+        // 17. CC Radial Fast Blur: 빠른 방사형(줌) 블러 — drawImage 누적 방식이라 매우 빠름
+        //  opts: cx, cy(중심, 기본 화면 중앙), amount(줌 폭 0.12), type('zoom'|'zoomIn'|'zoomOut'), samples(14), x,y,w,h
+        ccRadialFastBlur(ctx, opts = {}, drawFn) {
+          const x = Math.max(0, Math.floor(opts.x ?? 0)), y = Math.max(0, Math.floor(opts.y ?? 0));
+          const w = Math.min(1920 - x, Math.ceil(opts.w ?? 1920)), h = Math.min(1080 - y, Math.ceil(opts.h ?? 1080));
+          const amount = opts.amount ?? 0.12, N = Math.max(4, Math.min(32, opts.samples ?? 14)), type = opts.type || 'zoom';
+          if (w <= 0 || h <= 0) return;
+          const Src = _fxCanvas('ccSrc', w, h), sc = Src.getContext('2d');
+          sc.setTransform(1, 0, 0, 1, 0, 0); sc.globalAlpha = 1; sc.globalCompositeOperation = 'source-over'; sc.clearRect(0, 0, w, h);
+          if (typeof drawFn === 'function') { sc.translate(-x, -y); drawFn(sc); sc.setTransform(1, 0, 0, 1, 0, 0); }
+          else sc.drawImage(ctx.canvas, x, y, w, h, 0, 0, w, h);
+          if (Math.abs(amount) < 0.001) { ctx.drawImage(Src, 0, 0, w, h, x, y, w, h); return; }
+          const Acc = _fxCanvas('ccAcc', w, h), ac = Acc.getContext('2d');
+          ac.setTransform(1, 0, 0, 1, 0, 0); ac.globalAlpha = 1; ac.globalCompositeOperation = 'source-over'; ac.clearRect(0, 0, w, h);
+          ac.imageSmoothingEnabled = true;
+          ac.drawImage(Src, 0, 0);
+          const ccx = (opts.cx ?? 960) - x, ccy = (opts.cy ?? 540) - y;
+          for (let k = 0; k < N; k++) {
+            const u = k / (N - 1);
+            const f = type === 'zoomIn' ? 1 - amount * u : (type === 'zoomOut' ? 1 + amount * u : 1 + amount * (u - 0.5));
+            ac.save(); ac.globalAlpha = 1 / (k + 2);
+            ac.translate(ccx, ccy); ac.scale(f, f); ac.translate(-ccx, -ccy);
+            ac.drawImage(Src, 0, 0); ac.restore();
+          }
+          ctx.save(); ctx.drawImage(Acc, 0, 0, w, h, x, y, w, h); ctx.restore();
         },
 
         // =====================================================================
