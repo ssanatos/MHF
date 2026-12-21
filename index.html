@@ -80,6 +80,14 @@
       width: 100%; max-width: 1120px; display: flex; justify-content: space-between;
       font-size: 13px; color: #a8a29e;
     }
+      .modal-back { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: none; align-items: center; justify-content: center; z-index: 9999; }
+    .modal-back.open { display: flex; }
+    .modal-card { background: #292524; border: 1px solid #44403c; border-radius: 12px; padding: 20px 22px; width: min(460px, 92vw); display: flex; flex-direction: column; gap: 12px; box-shadow: 0 20px 50px rgba(0,0,0,0.6); }
+    .modal-card h3 { font-size: 16px; color: #fb923c; }
+    .modal-card .opt { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+    .modal-card .exp-info { font-size: 13px; color: #6ee7b7; font-variant-numeric: tabular-nums; }
+    .modal-card .exp-note { font-size: 12px; color: #a8a29e; line-height: 1.5; }
+    .modal-btns { display: flex; justify-content: flex-end; gap: 8px; }
   </style>
 </head>
 <body>
@@ -153,6 +161,21 @@
         <input type="checkbox" id="duckingToggle" checked /> BGM 자동 덕킹
       </label>
       <button id="fastExportBtn" class="export">⚡ 초고속 MP4 렌더링 (오프라인)</button>
+    </div>
+  </div>
+
+  <div id="exportModal" class="modal-back">
+    <div class="modal-card">
+      <h3>💾 MP4 저장 방식</h3>
+      <label class="opt"><input type="radio" name="expMode" id="expModeOne" checked /> 한 파일로 저장</label>
+      <label class="opt"><input type="radio" name="expMode" id="expModeSplit" />
+        <input type="number" id="expMinutes" class="num-input" value="3" min="0.5" step="0.5" /> 분 단위로 나눠 저장</label>
+      <div id="expInfo" class="exp-info"></div>
+      <div id="expNote" class="exp-note"></div>
+      <div class="modal-btns">
+        <button id="expCancel" class="sec">취소</button>
+        <button id="expStart" class="export">렌더링 시작</button>
+      </div>
     </div>
   </div>
 
@@ -4007,66 +4030,234 @@
       return { outL, outR, length, sampleRate };
     }
 
-    document.getElementById('fastExportBtn').onclick = async () => {
+    // =========================================================================
+    // [EXPORT] 백프레셔 + 디스크 스트리밍 저장 + N분 단위 분할 저장
+    // =========================================================================
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    // 백그라운드 탭에서도 setTimeout 처럼 1초로 느려지지 않도록 MessageChannel 로 양보
+    const yieldToMain = (() => {
+      const ch = new MessageChannel(), q = [];
+      ch.port1.onmessage = () => { const r = q.shift(); if (r) r(); };
+      return () => new Promise(r => { q.push(r); ch.port2.postMessage(0); });
+    })();
+    // 인코더 대기열이 차 있으면 비워질 때까지 기다림 (프레임이 메모리에 쌓여 멈추는 것 방지)
+    async function waitQueue(enc, max, encErr) {
+      while (enc.encodeQueueSize > max) {
+        if (encErr.e) throw encErr.e;
+        await Promise.race([new Promise(r => enc.addEventListener('dequeue', r, { once: true })), sleep(50)]);
+      }
+    }
+    // 오디오 구간 믹싱 (st.gain 은 구간이 바뀌어도 이어지는 BGM 덕킹 상태)
+    function mixAudioRange(startSample, numSamples, st) {
+      const outL = new Float32Array(numSamples), outR = new Float32Array(numSamples);
+      const duckEnabled = document.getElementById('duckingToggle').checked;
+      let vL = null, vR = null;
+      if (voiceBuffer) {
+        vL = voiceBuffer.getChannelData(0);
+        vR = voiceBuffer.numberOfChannels > 1 ? voiceBuffer.getChannelData(1) : vL;
+        const end = Math.min(numSamples, vL.length - startSample);
+        for (let i = 0; i < end; i++) { outL[i] = vL[startSample + i]; outR[i] = vR[startSample + i]; }
+      }
+      if (bgmBuffer) {
+        const bL = bgmBuffer.getChannelData(0), bR = bgmBuffer.numberOfChannels > 1 ? bgmBuffer.getChannelData(1) : bL;
+        for (let i = 0; i < numSamples; i++) {
+          const g = startSample + i;
+          let targetGain = 0.4;
+          if (duckEnabled && vL && g < vL.length) targetGain = Math.abs(vL[g]) > 0.025 ? 0.12 : 0.42;
+          st.gain += (targetGain - st.gain) * 0.0015;
+          const idx = g % bL.length;
+          outL[i] = Math.max(-1, Math.min(1, outL[i] + bL[idx] * st.gain));
+          outR[i] = Math.max(-1, Math.min(1, outR[i] + bR[idx] * st.gain));
+        }
+      }
+      return { outL, outR };
+    }
+    // 프레임 구간 계획: minutes 가 null 이면 한 파일. 꼬리가 2초 미만이면 앞 구간에 합침
+    function planSegments(minutes, totalFrames, fps) {
+      if (!minutes) return [[0, totalFrames]];
+      const segFrames = Math.max(fps * 2, Math.round(minutes * 60 * fps));
+      const out = [];
+      for (let s = 0; s < totalFrames; s += segFrames) out.push([s, Math.min(totalFrames, s + segFrames)]);
+      if (out.length > 1) {
+        const last = out[out.length - 1];
+        if (last[1] - last[0] < fps * 2) { out.pop(); out[out.length - 1][1] = last[1]; }
+      }
+      return out;
+    }
+
+    // ---- 저장 옵션 모달 ----
+    const expModal = document.getElementById('exportModal');
+    const expMinutes = document.getElementById('expMinutes');
+    const expModeSplit = document.getElementById('expModeSplit');
+    const expInfo = document.getElementById('expInfo');
+    const expNote = document.getElementById('expNote');
+    const EXP_FPS = 30;
+    function expCurrentMinutes() {
+      if (!expModeSplit.checked) return null;
+      const m = parseFloat(expMinutes.value);
+      return (isFinite(m) && m > 0) ? m : 3;
+    }
+    function expRefreshInfo() {
+      const totalFrames = Math.ceil(duration * EXP_FPS);
+      const segs = planSegments(expCurrentMinutes(), totalFrames, EXP_FPS);
+      expMinutes.disabled = !expModeSplit.checked;
+      expInfo.textContent = segs.length === 1
+        ? `영상 길이 ${fmtTime(duration)} → 파일 1개`
+        : `영상 길이 ${fmtTime(duration)} → 파일 ${segs.length}개 (구간당 약 ${fmtTime((segs[0][1] - segs[0][0]) / EXP_FPS)})`;
+    }
+    ['expModeOne', 'expModeSplit', 'expMinutes'].forEach(id => {
+      document.getElementById(id).addEventListener('input', expRefreshInfo);
+      document.getElementById(id).addEventListener('change', expRefreshInfo);
+    });
+    document.getElementById('expCancel').onclick = () => expModal.classList.remove('open');
+    expModal.addEventListener('click', e => { if (e.target === expModal) expModal.classList.remove('open'); });
+
+    document.getElementById('fastExportBtn').onclick = () => {
       if (isRendering) return;
       if (!window.VideoEncoder || typeof Mp4Muxer === 'undefined') { alert('최신 크롬/엣지를 사용해 주세요.'); return; }
       const innerCanvas = frame.contentDocument?.querySelector('canvas');
       if (!innerCanvas) { alert('내부에 <canvas>를 사용하는 AI HTML이 필요합니다.'); return; }
+      // 긴 영상이면 분할을 기본 선택으로
+      if (duration > 600) { expModeSplit.checked = true; } else { document.getElementById('expModeOne').checked = true; }
+      expNote.textContent = window.showSaveFilePicker
+        ? '시작을 누르면 저장 위치 선택 창이 열리고, 렌더링 중 영상이 디스크에 바로 기록됩니다. 분할 저장은 폴더 하나를 고르면 part01, part02… 파일이 그 폴더에 저장됩니다.'
+        : '이 브라우저는 디스크 직접 저장을 지원하지 않아 메모리에 모은 뒤 다운로드합니다. 긴 영상은 분할 저장을 권장합니다.';
+      expRefreshInfo();
+      expModal.classList.add('open');
+    };
 
+    document.getElementById('expStart').onclick = async () => {
+      if (isRendering) return;
+      const fps = EXP_FPS;
+      const totalFrames = Math.ceil(duration * fps);
+      let segs = planSegments(expCurrentMinutes(), totalFrames, fps);
+      const ts = Date.now();
+      const pad = n => String(n).padStart(String(segs.length).length < 2 ? 2 : String(segs.length).length, '0');
+      const partName = i => segs.length === 1 ? `hyperframes_ivory_${ts}.mp4` : `hyperframes_ivory_${ts}_part${pad(i + 1)}of${pad(segs.length)}.mp4`;
+
+      // 저장 위치 선택 (사용자 클릭 직후에 호출해야 함)
+      const cfg = { saveMode: 'download', fileHandle: null, dirHandle: null };
+      try {
+        if (segs.length === 1 && window.showSaveFilePicker) {
+          cfg.fileHandle = await window.showSaveFilePicker({ suggestedName: partName(0), types: [{ description: 'MP4 video', accept: { 'video/mp4': ['.mp4'] } }] });
+          cfg.saveMode = 'file';
+        } else if (segs.length > 1 && window.showDirectoryPicker) {
+          cfg.dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+          cfg.saveMode = 'dir';
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') { statusMsg.textContent = '저장이 취소되었습니다.'; return; }
+        cfg.saveMode = 'download'; // 권한/보안 문제 → 다운로드 방식으로 대체
+      }
+      expModal.classList.remove('open');
+      runExport(segs, partName, cfg);
+    };
+
+    async function runExport(segs, partName, cfg) {
+      const innerCanvas = frame.contentDocument?.querySelector('canvas');
+      if (!innerCanvas) { alert('내부에 <canvas>를 사용하는 AI HTML이 필요합니다.'); return; }
       stopPlay(); isRendering = true;
       const btn = document.getElementById('fastExportBtn'), progWrap = document.getElementById('progressWrap'), progFill = document.getElementById('progressFill');
       btn.disabled = true; progWrap.style.display = 'block'; progFill.style.width = '0%';
-      const fps = 30, totalFrames = Math.ceil(duration * fps), hasAudio = Boolean(voiceBuffer || bgmBuffer);
+      const fps = EXP_FPS, sr = 48000, spf = sr / fps; // 프레임당 오디오 샘플 수 (1600)
+      const totalFrames = segs[segs.length - 1][1];
+      const hasAudio = Boolean(voiceBuffer || bgmBuffer);
+      const audioState = { gain: 0.4 };
+      const startTimeMs = performance.now();
+      let wakeLock = null;
+      try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) { /* 지원 안 함 */ }
+      window.onbeforeunload = () => '렌더링 중입니다. 페이지를 닫으면 작업이 중단됩니다.';
+
+      // 구간 하나를 렌더링해서 파일로 저장
+      async function renderSegment(idx) {
+        const [startFrame, endFrame] = segs[idx];
+        const segLabel = segs.length > 1 ? ` [${idx + 1}/${segs.length}구간]` : '';
+        const name = partName(idx);
+        let sink = null, videoEncoder = null, audioEncoder = null;
+        const encErr = { e: null };
+        try {
+          if (cfg.saveMode === 'download') {
+            sink = { target: new Mp4Muxer.ArrayBufferTarget(), fastStart: 'in-memory',
+              finish: async (muxer) => {
+                const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
+                const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+                setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+                if (segs.length > 1) await sleep(700); // 연속 다운로드 차단 방지
+              },
+              abort: async () => {} };
+          } else {
+            const fh = cfg.saveMode === 'file' ? cfg.fileHandle : await cfg.dirHandle.getFileHandle(name, { create: true });
+            const writable = await fh.createWritable();
+            sink = { target: new Mp4Muxer.FileSystemWritableFileStreamTarget(writable, { chunkSize: 8 * 1024 * 1024 }), fastStart: false,
+              finish: async () => { await writable.close(); },
+              abort: async () => { try { await writable.abort(); } catch (e) { /* ignore */ } } };
+          }
+          const muxerOptions = { target: sink.target, video: { codec: 'avc', width: 1920, height: 1080 }, fastStart: sink.fastStart };
+          if (hasAudio) muxerOptions.audio = { codec: 'aac', numberOfChannels: 2, sampleRate: sr };
+          const muxer = new Mp4Muxer.Muxer(muxerOptions);
+
+          videoEncoder = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: e => { encErr.e = e; } });
+          videoEncoder.configure({ codec: 'avc1.640028', width: 1920, height: 1080, bitrate: 8_000_000, framerate: fps });
+          if (hasAudio) {
+            audioEncoder = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: e => { encErr.e = e; } });
+            audioEncoder.configure({ codec: 'mp4a.40.2', numberOfChannels: 2, sampleRate: sr, bitrate: 128_000 });
+          }
+
+          for (let f = startFrame; f < endFrame; f++) {
+            const lf = f - startFrame;
+            // 오디오는 영상 1초 분량씩 번갈아 인코딩 (파일 안에서 오디오/영상이 섞여 기록되도록)
+            if (hasAudio && lf % fps === 0) {
+              const frames = Math.min(fps, endFrame - f), n = frames * spf;
+              const { outL, outR } = mixAudioRange(f * spf, n, audioState);
+              const planar = new Float32Array(n * 2); planar.set(outL, 0); planar.set(outR, n);
+              const audioData = new AudioData({ format: 'f32-planar', sampleRate: sr, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(lf / fps * 1_000_000), data: planar });
+              await waitQueue(audioEncoder, 30, encErr);
+              audioEncoder.encode(audioData); audioData.close();
+            }
+            const t = f / fps; currentTime = t; syncFrame(t);
+            await yieldToMain();
+            await waitQueue(videoEncoder, 6, encErr);
+            if (encErr.e) throw encErr.e;
+            const videoFrame = new VideoFrame(innerCanvas, { timestamp: Math.round(lf / fps * 1_000_000), duration: Math.round(1_000_000 / fps) });
+            videoEncoder.encode(videoFrame, { keyFrame: lf % (fps * 2) === 0 }); videoFrame.close();
+
+            if (f % 15 === 0) {
+              const pct = ((f / totalFrames) * 100).toFixed(1);
+              progFill.style.width = `${pct}%`; scrubber.value = t;
+              timeDisplay.textContent = `${fmtTime(t)} / ${fmtTime(duration)}`;
+              statusMsg.textContent = `⚡ 초고속 MP4 렌더링 중...${segLabel} ${pct}% (${f}/${totalFrames} 프레임) — 이 탭을 유지해 주세요`;
+            }
+          }
+          await videoEncoder.flush(); if (audioEncoder) await audioEncoder.flush();
+          if (encErr.e) throw encErr.e;
+          muxer.finalize();
+          await sink.finish(muxer);
+          sink = null;
+        } catch (err) {
+          if (sink) await sink.abort();
+          throw err;
+        } finally {
+          try { if (videoEncoder && videoEncoder.state !== 'closed') videoEncoder.close(); } catch (e) { /* ignore */ }
+          try { if (audioEncoder && audioEncoder.state !== 'closed') audioEncoder.close(); } catch (e) { /* ignore */ }
+        }
+      }
 
       try {
         statusMsg.textContent = '⚡ MP4 인코더 초기화 중...';
-        const muxerOptions = { target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: 'avc', width: 1920, height: 1080 }, fastStart: 'in-memory' };
-        if (hasAudio) muxerOptions.audio = { codec: 'aac', numberOfChannels: 2, sampleRate: 48000 };
-        const muxer = new Mp4Muxer.Muxer(muxerOptions);
-
-        const videoEncoder = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: e => console.error(e) });
-        videoEncoder.configure({ codec: 'avc1.640028', width: 1920, height: 1080, bitrate: 8_000_000, framerate: fps });
-
-        if (hasAudio) {
-          const audioEncoder = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: e => console.error(e) });
-          audioEncoder.configure({ codec: 'mp4a.40.2', numberOfChannels: 2, sampleRate: 48000, bitrate: 128_000 });
-          const { outL, outR, length, sampleRate } = mixOfflineAudio(duration, 48000);
-          const chunkSize = 48000;
-          for (let offset = 0; offset < length; offset += chunkSize) {
-            const framesCount = Math.min(chunkSize, length - offset);
-            const planar = new Float32Array(framesCount * 2);
-            planar.set(outL.subarray(offset, offset + framesCount), 0);
-            planar.set(outR.subarray(offset, offset + framesCount), framesCount);
-            const audioData = new AudioData({ format: 'f32-planar', sampleRate, numberOfFrames: framesCount, numberOfChannels: 2, timestamp: Math.round((offset / sampleRate) * 1_000_000), data: planar });
-            audioEncoder.encode(audioData); audioData.close();
-          }
-          await audioEncoder.flush();
-        }
-
-        const startTimeMs = performance.now();
-        for (let f = 0; f < totalFrames; f++) {
-          const t = f / fps; currentTime = t; syncFrame(t);
-          await new Promise(r => setTimeout(r, 0));
-          const videoFrame = new VideoFrame(innerCanvas, { timestamp: Math.round(t * 1_000_000), duration: Math.round((1 / fps) * 1_000_000) });
-          videoEncoder.encode(videoFrame, { keyFrame: f % (fps * 2) === 0 }); videoFrame.close();
-
-          if (f % 15 === 0) {
-            const pct = ((f / totalFrames) * 100).toFixed(1);
-            progFill.style.width = `${pct}%`; scrubber.value = t;
-            timeDisplay.textContent = `${fmtTime(t)} / ${fmtTime(duration)}`;
-            statusMsg.textContent = `⚡ 초고속 MP4 렌더링 중... ${pct}% (${f}/${totalFrames} 프레임)`;
-          }
-        }
-
-        await videoEncoder.flush(); muxer.finalize();
-        const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
-        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `hyperframes_ivory_${Date.now()}.mp4`; a.click();
+        for (let i = 0; i < segs.length; i++) await renderSegment(i);
         progFill.style.width = '100%';
-        statusMsg.textContent = `✅ 완성! 1920×1080 MP4 추출 완료 (소요 시간: ${((performance.now() - startTimeMs) / 1000).toFixed(1)}초)`;
+        const sec = ((performance.now() - startTimeMs) / 1000).toFixed(1);
+        statusMsg.textContent = segs.length > 1
+          ? `✅ 완성! 1920×1080 MP4 ${segs.length}개 구간 저장 완료 (소요 시간: ${sec}초)`
+          : `✅ 완성! 1920×1080 MP4 추출 완료 (소요 시간: ${sec}초)`;
       } catch (err) {
         statusMsg.textContent = `❌ 렌더링 오류: ${err.message}`;
-      } finally { isRendering = false; btn.disabled = false; }
-    };
+      } finally {
+        window.onbeforeunload = null;
+        try { if (wakeLock) await wakeLock.release(); } catch (e) { /* ignore */ }
+        isRendering = false; btn.disabled = false;
+      }
+    }
   </script>
 </body>
 </html>
