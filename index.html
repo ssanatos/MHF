@@ -189,7 +189,7 @@
 
   <script>
     // =========================================================================
-    // [CORE ENGINE] 모션 그래픽 + 화면전환 + 차트 8종 + AE 타이포 37종 + 아이콘 77종 + AE 이펙트 8종 + 블러 7종 + 숫자 모션 12종
+    // [CORE ENGINE] 모션 그래픽 + 화면전환 + 차트 8종 + 도식 부품(피라미드·사다리·계단·저울·흐름도·타임라인·깔때기·동심원·비교카드) + 챕터 목차/챕터 전환/carry + AE 타이포 37종 + 아이콘 77종 + AE 이펙트 8종 + 블러 7종 + 숫자 모션 12종
     // =========================================================================
     function createHF_FX() {
       const clamp = (v, min = 0, max = 1) => Math.min(Math.max(v, min), max);
@@ -560,11 +560,68 @@
       ICON_FN.upload = c => { c.save(); c.scale(1, -1); ICON_FN.download(c); c.restore(); };
 
       // ---------------------------------------------------------------------
+      // [J-helpers] 도식·레이아웃 공용 헬퍼 (pyramid / ladder / cardRow / flowChart / chapterIndex …)
+      // ---------------------------------------------------------------------
+      const _DG = { ink: '#1E1B18', cream: '#FFFDF9', line: '#DCD3C1', taupe: '#6E655A', rust: '#C85A32', sage: '#2A6F56', navy: '#2B4C6F', ochre: '#D99B26' };
+      const _DG_PAL = [_DG.rust, _DG.ochre, _DG.sage, _DG.navy, _DG.taupe];
+      const _dgFont = (w, s) => `${w} ${Math.round(s)}px Pretendard, "IBM Plex Sans KR", sans-serif`;
+      // 한 줄이 maxW 안에 들어오도록 글자 크기를 줄여(최소 60%) 반환. ctx.font 도 맞춰 둔다.
+      function _dgFit(ctx, text, maxW, size, weight) {
+        let s = size; ctx.font = _dgFont(weight, s);
+        while (s > size * 0.6 && ctx.measureText(text).width > maxW) { s -= 2; ctx.font = _dgFont(weight, s); }
+        return s;
+      }
+      function _dgMix(a, b, k) {
+        const A = _rgb(a, [110, 101, 90]), B = _rgb(b, [255, 253, 249]); k = clamp(k);
+        return `rgb(${Math.round(A[0] + (B[0] - A[0]) * k)},${Math.round(A[1] + (B[1] - A[1]) * k)},${Math.round(A[2] + (B[2] - A[2]) * k)})`;
+      }
+      // i 번째 항목의 등장 시각: startTimes[i] 가 있으면 그 값(=SRT 시각), 없으면 startDelay + i*stagger
+      const _dgStart = (o, i) => (o.startTimes && o.startTimes[i] != null) ? o.startTimes[i] : (o.startDelay || 0) + i * (o.stagger ?? 0.4);
+      function _dgArrow(ctx, x1, y1, x2, y2, p, color, lw) {
+        if (p <= 0) return;
+        const ex = x1 + (x2 - x1) * p, ey = y1 + (y2 - y1) * p;
+        ctx.save(); ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = lw; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(ex, ey); ctx.stroke();
+        if (p > 0.85) {
+          const a = Math.atan2(y2 - y1, x2 - x1), s = lw * 3.4;
+          ctx.beginPath(); ctx.moveTo(ex, ey);
+          ctx.lineTo(ex - s * Math.cos(a - 0.5), ey - s * Math.sin(a - 0.5));
+          ctx.lineTo(ex - s * Math.cos(a + 0.5), ey - s * Math.sin(a + 0.5));
+          ctx.closePath(); ctx.fill();
+        }
+        ctx.restore();
+      }
+      // 카드 1장: 아이콘 + 라벨(여러 줄) + 보조문구. 라벨 '첫 줄' 기준선이 모든 카드에서 같도록 고정 앵커를 쓴다.
+      function _dgNodeCard(self, ctx, lt, cx, cy, w, h, node, start, o) {
+        const p = clamp((lt - start) / 0.5); if (p <= 0) return;
+        const sc = 0.9 + 0.1 * Math.min(1, easeOutBack(p)), a = clamp(p * 2), col = node.color || _DG.navy;
+        ctx.save(); ctx.globalAlpha *= a; ctx.translate(cx, cy); ctx.scale(sc, sc);
+        ctx.fillStyle = _DG.cream; ctx.strokeStyle = node.border || o.border || _DG.line; ctx.lineWidth = node.border ? 4 : 2;
+        ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, 24); ctx.fill(); ctx.stroke();
+        ctx.restore();
+        ctx.save(); ctx.globalAlpha *= a; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const lsz = o.labelSize ?? 52, hasIcon = !!node.icon;
+        if (node.tag) { const ts = _dgFit(ctx, node.tag, w - 40, 34, 600); ctx.fillStyle = _DG.taupe; ctx.font = _dgFont(600, ts); ctx.fillText(node.tag, cx, cy - h / 2 + 50); }
+        if (hasIcon) self.icon(ctx, node.icon, cx, cy - h * 0.14, Math.min(o.iconSize ?? 130, h * 0.34, w * 0.5), lt - start - 0.1, { color: _DG.cream, bg: 'circle', bgColor: col, anim: 'pop' });
+        const ly0 = cy + h * (hasIcon ? 0.2 : -0.04);
+        String(node.label || '').split('\n').forEach((ln, k) => {
+          const s = _dgFit(ctx, ln, w - 36, lsz, 700); ctx.fillStyle = _DG.ink; ctx.font = _dgFont(700, s);
+          ctx.fillText(ln, cx, ly0 + k * lsz * 1.3);
+        });
+        if (node.sub) { const ss = _dgFit(ctx, node.sub, w - 36, lsz * 0.58, 500); ctx.fillStyle = _DG.taupe; ctx.font = _dgFont(500, ss); ctx.fillText(node.sub, cx, cy + h / 2 - 44); }
+        if (o.numbered) {
+          ctx.fillStyle = col; ctx.beginPath(); ctx.arc(cx - w / 2 + 38, cy - h / 2 + 38, 24, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = _DG.cream; ctx.font = _dgFont(700, 26); ctx.fillText(String(o._i + 1), cx - w / 2 + 38, cy - h / 2 + 40);
+        }
+        ctx.restore();
+      }
+
+      // ---------------------------------------------------------------------
       // [문맥별 효과 맵] mood → 추천 효과 목록 (planEffects 가 연속 중복 없이 배정)
       // ---------------------------------------------------------------------
       const EFFECT_MAP = {
         title:     ['kineticTitle', 'scaleReveal', 'textExtrusion', 'text3DRotation', 'cinematicText', { fx: 'trackingAnimation', opts: { mode: 'contract' } }],
-        emphasis:  ['scaleReveal', 'bounceText', 'neonText', 'blurTextReveal', { fx: 'textMaskReveal', opts: { shape: 'circle' } }, 'textStretch'],
+        emphasis:  ['scaleReveal', 'bounceText', 'neonText', 'blurTextReveal', { fx: 'textMaskReveal', opts: { shape: 'circle' } }],
         growth:    [{ fx: 'slideInOut', opts: { from: 'down', to: 'up', out: false } }, 'scaleReveal', 'bounceText', { fx: 'trackingAnimation', opts: { mode: 'expand' } }],
         decline:   ['textFall', 'textShrink', 'textCollapse'],
         destroy:   ['textShatter', 'textCollapse', 'textExplosion', 'textDisintegration', 'glitchText'],
@@ -573,8 +630,8 @@
         calm:      [{ fx: 'fadeInOut', opts: { out: false } }, 'lineByLine', 'wordByWord', 'minimalText'],
         energetic: [{ fx: 'textAnimator', opts: { position: { x: 0, y: 120 }, rotation: -25, scale: 0.4, order: 'random', spread: 0.8, ease: 'back' } }, 'bounceText', { fx: 'slideInOut', opts: { from: 'left', out: false } }, 'textWave', { fx: 'charByChar', opts: { effect: 'pop' } }],
         tech:      ['digitalHUDText', 'glitchText', 'typewriter', 'neonText'],
-        change:    ['liquidTypography', 'textStretch', { fx: 'textWipe', opts: { direction: 'left' } }, { fx: 'textMaskReveal', opts: { shape: 'blinds' } }],
-        warning:   ['glitchText', { fx: 'textStretch', opts: { pulse: 0.08 } }, 'neonText'],
+        change:    ['liquidTypography', { fx: 'textWipe', opts: { direction: 'left' } }, { fx: 'textMaskReveal', opts: { shape: 'blinds' } }],
+        warning:   ['glitchText', 'bounceText', 'neonText'],
         vanish:    ['textDisintegration', { fx: 'blurTextReveal', opts: { outAt: 1.8 } }, { fx: 'fadeInOut', opts: { hold: 0.8 } }],
         elegant:   ['strokeWriteOn', 'outlineText', 'textReflection', 'editorialText'],
         flow:      ['liquidTypography', 'textWave', 'textPathAnimation'],
@@ -2394,6 +2451,7 @@
 
         // 33. Text Stretch: 글자가 늘어나거나 압축되었다가 탄성 있게 제자리로
         //  opts: mode('stretch' 가로로 늘어남 | 'squeeze' 가로로 압축·세로로 늘어남), fromX, fromY, duration(1.2), pulse(0~0.2)
+        // [사용 금지] 가이드에서 사용하지 않기로 한 효과 (기존 파일 호환용으로만 남김, EFFECT_MAP/planEffects 에서는 제외됨)
         textStretch(ctx, text, cx, cy, localT, opts = {}) {
           const o = textOpts(opts, { fontSize: 130, fontWeight: '900' });
           const mode = o.mode === 'squeeze' ? 'squeeze' : 'stretch';
@@ -3415,6 +3473,7 @@
           ctx.restore();
         },
 
+        // [규칙] 장면 전환 효과는 '챕터가 바뀔 때'만 사용한다 → chapterTransitions(ctx, t, chapters) 권장. 챕터 안의 장면은 하드 컷 + carry 로 이어 붙인다.
         applySceneTransition(ctx, localT, sceneDur, globalT, opts = {}) {
           const { inType = 'none', outType = 'none', transDur = 0.65, color = '#EFE9DC' } = opts;
           if (localT < transDur && inType !== 'none') {
@@ -3746,7 +3805,379 @@
             ctx.fillText(st.label, bx + barW / 2, y + h + 38);
           });
           ctx.restore();
+        },
+
+        // =====================================================================
+        // [J] 도식 부품 · 레이아웃 · 챕터 목차 · 연속성 (피라미드/사다리/저울/흐름도 …)
+        //  공통: 좌표 1920×1080, lt = 장면 시작 후 경과 초. 항목별 등장 시각은 startTimes[i](= SRT 시각) 또는 startDelay + i*stagger.
+        //  연속 장면에서 같은 도식을 이어 그릴 때는 앞 장면에서 이미 등장한 항목의 startTimes 를 0 으로 주면 "그대로 이어지는" 화면이 된다.
+        // =====================================================================
+
+        // 표준 레이아웃 상수 (상단 목차 띠 ≤ y70, 제목 y140, 본문 중심 y560, 자막 바 y930~)
+        layout: { tocBottom: 70, titleY: 140, centerY: 560, contentTop: 210, contentBottom: 900, captionTop: 930, margin: 80,
+          imageBox: { x: 60, y: 200, w: 1800, h: 715 } },
+
+        // 장면 제목: 상단 여유(y140)에 일정한 크기로 배치. fx 기본 blurTextReveal
+        //  sceneTitle(ctx, '제목', lt, { fx:'textWipe', fontSize:76, y:140, opts:{} })
+        sceneTitle(ctx, text, lt, o = {}) {
+          this.textFx(o.fx || 'blurTextReveal', ctx, text, 960, o.y ?? this.layout.titleY, lt,
+            Object.assign({ fontSize: o.fontSize ?? 76, fontWeight: 700, fontFamily: "'Pretendard', 'IBM Plex Sans KR', sans-serif", color: _DG.ink, maxWidth: 1640, out: false }, o.opts || {}));
+        },
+
+        // ---- 균등 배치 계산 (열거 항목은 반드시 이 함수로 좌표를 구한다) ----
+        //  layoutRow(n, { cx, cy, itemW, gap, maxW }) → { xs:[…], itemW, gap, left, right, cy }  (총폭이 maxW 를 넘으면 itemW 자동 축소)
+        layoutRow(n, o = {}) {
+          const cx = o.cx ?? 960, cy = o.cy ?? 560, gap = o.gap ?? 50, maxW = o.maxW ?? 1760;
+          let w = o.itemW ?? 380;
+          if (n * w + gap * (n - 1) > maxW) w = (maxW - gap * (n - 1)) / n;
+          const total = n * w + gap * (n - 1), x0 = cx - total / 2 + w / 2;
+          return { xs: Array.from({ length: n }, (_, i) => x0 + i * (w + gap)), itemW: w, gap, cx, cy, left: cx - total / 2, right: cx + total / 2 };
+        },
+        //  layoutColumn(n, { cx, cy, itemH, gap, maxH }) → { ys:[…], itemH, gap, top, bottom, cx }
+        layoutColumn(n, o = {}) {
+          const cx = o.cx ?? 960, cy = o.cy ?? 560, gap = o.gap ?? 30, maxH = o.maxH ?? 700;
+          let h = o.itemH ?? 120;
+          if (n * h + gap * (n - 1) > maxH) h = (maxH - gap * (n - 1)) / n;
+          const total = n * h + gap * (n - 1), y0 = cy - total / 2 + h / 2;
+          return { ys: Array.from({ length: n }, (_, i) => y0 + i * (h + gap)), itemH: h, gap, cx, top: cy - total / 2, bottom: cy + total / 2 };
+        },
+        //  layoutGrid(n, { cols, cx, cy, itemW, itemH, gapX, gapY }) → [{x,y}] (마지막 줄은 가운데 정렬)
+        layoutGrid(n, o = {}) {
+          const cols = o.cols ?? Math.min(n, 3), rows = Math.ceil(n / cols), cx = o.cx ?? 960, cy = o.cy ?? 560;
+          const w = o.itemW ?? 380, h = o.itemH ?? 240, gx = o.gapX ?? 50, gy = o.gapY ?? 40, out = [];
+          for (let i = 0; i < n; i++) {
+            const r = Math.floor(i / cols), inRow = Math.min(cols, n - r * cols), c = i - r * cols;
+            const rowW = inRow * w + gx * (inRow - 1);
+            out.push({ x: cx - rowW / 2 + w / 2 + c * (w + gx), y: cy - (rows * h + gy * (rows - 1)) / 2 + h / 2 + r * (h + gy) });
+          }
+          return out;
+        },
+
+        // ---- 카드 한 줄 (열거): 간격·정렬·라벨 기준선 자동 ----
+        //  cardRow(ctx, lt, { items:[{label('\n'가능), icon, color, sub, tag}], cx, cy, itemW, itemH, gap, labelSize, iconSize, numbered, startTimes|startDelay+stagger })
+        cardRow(ctx, lt, o = {}) {
+          const items = o.items || []; if (!items.length) return null;
+          const L = this.layoutRow(items.length, { cx: o.cx, cy: o.cy, itemW: o.itemW ?? 380, gap: o.gap ?? 50, maxW: o.maxW });
+          const h = o.itemH ?? 460;
+          items.forEach((it, i) => _dgNodeCard(this, ctx, lt, L.xs[i], L.cy, L.itemW, h, it, _dgStart(o, i), Object.assign({}, o, { _i: i })));
+          return L;
+        },
+
+        // ---- 흐름도(순서도): 카드 + 화살표. 항목 사이 간격이 모두 같다 ----
+        //  flowChart(ctx, lt, { nodes:[{label, icon, color, sub}], cx, cy, itemW, itemH, arrowGap(110), startTimes|startDelay+stagger, arrowColor, numbered })
+        flowChart(ctx, lt, o = {}) {
+          const nodes = o.nodes || []; if (!nodes.length) return null;
+          const gap = o.arrowGap ?? 110, h = o.itemH ?? 380;
+          const L = this.layoutRow(nodes.length, { cx: o.cx, cy: o.cy, itemW: o.itemW ?? 300, gap, maxW: o.maxW });
+          nodes.forEach((nd, i) => {
+            const st = _dgStart(o, i);
+            _dgNodeCard(this, ctx, lt, L.xs[i], L.cy, L.itemW, h, nd, st, Object.assign({}, o, { _i: i }));
+            if (i > 0) _dgArrow(ctx, L.xs[i - 1] + L.itemW / 2 + 14, L.cy, L.xs[i] - L.itemW / 2 - 14, L.cy, easeOutCubic((lt - (st - 0.2)) / 0.4), o.arrowColor || _DG.taupe, 6);
+          });
+          return L;
+        },
+
+        // ---- 타임라인: 가로선 + 점 + 위 태그 + 아래 라벨 ----
+        //  timeline(ctx, lt, { items:[{tag, label, sub, color}], cx, cy, itemW, gap, color, startTimes|startDelay+stagger })
+        timeline(ctx, lt, o = {}) {
+          const items = o.items || [], n = items.length; if (!n) return null;
+          const cy = o.cy ?? 560, col = o.color || _DG.rust;
+          const L = this.layoutRow(n, { cx: o.cx, itemW: o.itemW ?? 330, gap: o.gap ?? 50, maxW: o.maxW ?? 1700 });
+          const sts = items.map((_, i) => _dgStart(o, i));
+          if (lt < sts[0] - 0.3) return L;
+          ctx.save(); ctx.lineCap = 'round'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.globalAlpha *= clamp((lt - (sts[0] - 0.3)) / 0.4);
+          ctx.strokeStyle = _DG.line; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(L.left, cy); ctx.lineTo(L.right, cy); ctx.stroke();
+          let reach = L.xs[0];
+          for (let i = 1; i < n; i++) { const k = clamp((lt - (sts[i] - 0.35)) / 0.35); if (k > 0) reach = L.xs[i - 1] + (L.xs[i] - L.xs[i - 1]) * k; }
+          ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(L.xs[0], cy); ctx.lineTo(reach, cy); ctx.stroke();
+          ctx.restore();
+          items.forEach((it, i) => {
+            const p = clamp((lt - sts[i]) / 0.45); if (p <= 0) return;
+            const x = L.xs[i], c = it.color || col;
+            ctx.save(); ctx.globalAlpha *= p; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillStyle = _DG.cream; ctx.strokeStyle = c; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(x, cy, 18 * easeOutBack(p), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            if (it.tag) { const s = _dgFit(ctx, it.tag, L.itemW, 32, 600); ctx.fillStyle = _DG.taupe; ctx.font = _dgFont(600, s); ctx.fillText(it.tag, x, cy - 62); }
+            const s2 = _dgFit(ctx, it.label || '', L.itemW, o.labelSize ?? 42, 700); ctx.fillStyle = _DG.ink; ctx.font = _dgFont(700, s2); ctx.fillText(it.label || '', x, cy + 62);
+            if (it.sub) { const s3 = _dgFit(ctx, it.sub, L.itemW, 28, 500); ctx.fillStyle = _DG.taupe; ctx.font = _dgFont(500, s3); ctx.fillText(it.sub, x, cy + 112); }
+            ctx.restore();
+          });
+          return L;
+        },
+
+        // ---- 피라미드(계급도): levels[0] = 맨 위 ----
+        //  pyramid(ctx, lt, { levels:[{label, sub, color}], cx, cy, w, h, gap, order:'bottomUp'|'topDown', startTimes|startDelay+stagger,
+        //                     highlight:index|[index…], highlightAt, labelSize,
+        //                     ladders:[{ from:아래층index, to:위층index, offset:(cx 기준 px), start(초), rungs, missing:[rung index], climber:{start,duration,stopAt,icon,color} }] })
+        //  층 사이사이에 사다리를 놓는 장면은 ladders 로 "같은 피라미드 위에" 추가한다(앞 장면과 이어지는 그림).
+        pyramidLayout(o = {}) {
+          const cx = o.cx ?? 960, cy = o.cy ?? 560, w = o.w ?? 1000, h = o.h ?? 560, n = (o.levels || []).length || 1, gap = o.gap ?? 8;
+          const top = cy - h / 2, lh = h / n, wAt = y => w * ((y - top) / h), levels = [];
+          for (let i = 0; i < n; i++) {
+            const y0 = top + i * lh, y1 = y0 + lh - gap, yc = (y0 + y1) / 2;
+            levels.push({ i, y0, y1, yc, w0: wAt(y0), w1: wAt(y1), wc: wAt(yc) });
+          }
+          return { cx, cy, w, h, top, bottom: cy + h / 2, levels };
+        },
+        pyramid(ctx, lt, o = {}) {
+          const lv = o.levels || []; if (!lv.length) return null;
+          const G = this.pyramidLayout(o), n = lv.length, order = o.order || 'bottomUp';
+          const hi = o.highlight == null ? null : [].concat(o.highlight), hiAt = o.highlightAt ?? 0, lsz = o.labelSize ?? 44;
+          lv.forEach((L, i) => {
+            const rank = order === 'bottomUp' ? n - 1 - i : i;
+            const st = (o.startTimes && o.startTimes[i] != null) ? o.startTimes[i] : (o.startDelay || 0) + rank * (o.stagger ?? 0.45);
+            const p = clamp((lt - st) / 0.5); if (p <= 0) return;
+            const g = G.levels[i], isHi = hi && lt >= hiAt && hi.includes(i), dim = hi && lt >= hiAt && !isHi;
+            const col = L.color || _DG_PAL[i % _DG_PAL.length], sc = (0.88 + 0.12 * Math.min(1, easeOutBack(p))) * (isHi ? 1.03 : 1);
+            ctx.save(); ctx.globalAlpha *= clamp(p * 2) * (dim ? 0.38 : 1);
+            ctx.translate(G.cx, g.yc); ctx.scale(sc, sc); ctx.translate(-G.cx, -g.yc);
+            ctx.fillStyle = col; ctx.strokeStyle = isHi ? _DG.ink : _DG.cream; ctx.lineWidth = isHi ? 5 : 2;
+            ctx.beginPath(); ctx.moveTo(G.cx - g.w0 / 2, g.y0); ctx.lineTo(G.cx + g.w0 / 2, g.y0); ctx.lineTo(G.cx + g.w1 / 2, g.y1); ctx.lineTo(G.cx - g.w1 / 2, g.y1); ctx.closePath(); ctx.fill(); ctx.stroke();
+            ctx.restore();
+            ctx.save(); ctx.globalAlpha *= clamp((p - 0.3) / 0.5) * (dim ? 0.45 : 1); ctx.textBaseline = 'middle';
+            ctx.font = _dgFont(700, lsz);
+            const tw = ctx.measureText(L.label || '').width, avail = g.wc * 0.84;
+            if (tw <= avail) {
+              ctx.textAlign = 'center'; ctx.fillStyle = _DG.cream; ctx.fillText(L.label || '', G.cx, g.yc - (L.sub ? 14 : 0));
+              if (L.sub) { ctx.font = _dgFont(500, lsz * 0.58); ctx.fillText(L.sub, G.cx, g.yc + 24); }
+            } else {
+              const ex = G.cx + g.wc / 2 + 18;
+              ctx.strokeStyle = _DG.taupe; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(G.cx + g.wc / 2 - 6, g.yc); ctx.lineTo(ex + 14, g.yc); ctx.stroke();
+              ctx.textAlign = 'left'; ctx.fillStyle = _DG.ink; ctx.fillText(L.label || '', ex + 26, g.yc - (L.sub ? 14 : 0));
+              if (L.sub) { ctx.font = _dgFont(500, lsz * 0.58); ctx.fillStyle = _DG.taupe; ctx.fillText(L.sub, ex + 26, g.yc + 24); }
+            }
+            ctx.restore();
+          });
+          (o.ladders || []).forEach(ld => {
+            const a = G.levels[ld.from], b = G.levels[ld.to]; if (!a || !b) return;
+            // 아래층(from)의 윗부분 ~ 위층(to)의 아랫부분: 두 층의 '경계'에 걸쳐 놓이므로 층 라벨(가운데)과 겹치지 않는다. reach 로 길이 조절(0.3 기본)
+            const reach = ld.reach ?? 0.3, y1 = a.y0 + (a.y1 - a.y0) * reach, y2 = b.y1 - (b.y1 - b.y0) * reach;
+            this.ladder(ctx, lt, Object.assign({ x: G.cx + (ld.offset ?? 0), y1, y2, width: 58,
+              rungs: Math.max(3, Math.round(Math.abs(y1 - y2) / 30)), startDelay: ld.start ?? 0, duration: 0.9, color: _DG.cream }, ld));
+          });
+          return G;
+        },
+
+        // ---- 사다리: 레일이 아래에서 위로 자라고 가로대가 차례로 나타남. missing 은 빠진 가로대(점선 표시) ----
+        //  ladder(ctx, lt, { x, y1(아래 끝), y2(위 끝), width, rungs, color, railWidth, startDelay, duration, missing:[], ghost, outline,
+        //                    climber:{ start, duration, stopAt(0~1), icon, color } })
+        ladder(ctx, lt, o = {}) {
+          const x = o.x ?? 960, y1 = o.y1 ?? 800, y2 = o.y2 ?? 300, w = o.width ?? 64, n = o.rungs ?? 8;
+          const col = o.color || _DG.taupe, rw = o.railWidth ?? 6, missing = o.missing || [];
+          const p = easeOutCubic((lt - (o.startDelay || 0)) / (o.duration ?? 0.9)); if (p <= 0) return;
+          const yTop = y1 + (y2 - y1) * p, dir = y2 < y1 ? 1 : -1;
+          const reached = y => dir * (y1 - y) <= dir * (y1 - yTop) + 0.01;
+          const pass = (stroke, lw, ghostToo) => {
+            ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.setLineDash([]);
+            ctx.beginPath(); ctx.moveTo(x - w / 2, y1); ctx.lineTo(x - w / 2, yTop); ctx.moveTo(x + w / 2, y1); ctx.lineTo(x + w / 2, yTop); ctx.stroke();
+            for (let k = 0; k < n; k++) {
+              const y = y1 + (y2 - y1) * ((k + 1) / (n + 1)); if (!reached(y)) continue;
+              if (missing.includes(k)) {
+                if (ghostToo && o.ghost !== false) { ctx.save(); ctx.globalAlpha *= 0.5; ctx.setLineDash([6, 8]); ctx.lineWidth = Math.max(2, rw * 0.5); ctx.strokeStyle = _DG.taupe; ctx.beginPath(); ctx.moveTo(x - w / 2, y); ctx.lineTo(x + w / 2, y); ctx.stroke(); ctx.restore(); }
+                continue;
+              }
+              ctx.beginPath(); ctx.moveTo(x - w / 2, y); ctx.lineTo(x + w / 2, y); ctx.stroke();
+            }
+          };
+          ctx.save(); ctx.lineCap = 'round';
+          if (o.outline !== false) pass(_DG.ink, rw + 5, false);
+          pass(col, rw, true);
+          ctx.restore();
+          const c = o.climber;
+          if (c && lt >= c.start) {
+            const q = clamp((lt - c.start) / (c.duration ?? 2.0)) * (c.stopAt ?? 1), yy = y1 + (y2 - y1) * easeInOutCubic(q);
+            this.icon(ctx, c.icon || 'user', x, yy, Math.min(Math.max(w * 0.95, 44), 92), 10, { color: _DG.cream, bg: 'circle', bgColor: c.color || _DG.rust, anim: 'none' });
+          }
+        },
+
+        // ---- 계단: 한 칸씩 솟아오름. climber 가 칸을 올라감 ----
+        //  stairs(ctx, lt, { x(왼쪽), y(바닥), steps, stepW, stepH, labels:[], colors:[], startTimes|startDelay+stagger,
+        //                    climber:{ start, perStep(0.6), stopAt(칸 수), icon, color } })
+        stairs(ctx, lt, o = {}) {
+          const n = o.steps ?? 5, sw = o.stepW ?? 190, sh = o.stepH ?? 90, yb = o.y ?? 800, x0 = o.x ?? (960 - n * sw / 2);
+          const labels = o.labels || [], cols = o.colors || _DG_PAL;
+          for (let i = 0; i < n; i++) {
+            const p = easeOutCubic((lt - _dgStart(o, i)) / 0.5); if (p <= 0) continue;
+            const hgt = sh * (i + 1) * p, bx = x0 + i * sw;
+            ctx.save(); ctx.fillStyle = cols[i % cols.length]; ctx.beginPath(); ctx.roundRect(bx, yb - hgt, sw - 6, hgt, [10, 10, 0, 0]); ctx.fill();
+            if (labels[i] && p > 0.9) { ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const s = _dgFit(ctx, labels[i], sw - 24, 36, 700); ctx.font = _dgFont(700, s); ctx.fillStyle = _DG.cream; ctx.fillText(labels[i], bx + sw / 2 - 3, yb - sh * (i + 1) + 40); }
+            ctx.restore();
+          }
+          const c = o.climber;
+          if (c && lt >= c.start) {
+            const top = Math.max(1, c.stopAt ?? n), f = clamp((lt - c.start) / (c.perStep ?? 0.6), 0, top - 1 + 1e-6), k0 = Math.floor(f), k1 = Math.min(k0 + 1, top - 1), fr = f - k0;
+            const px = x0 + (k0 + (k1 - k0) * easeInOutCubic(fr)) * sw + sw / 2 - 3, py = yb - sh * (k0 + 1 + (k1 - k0) * easeInOutCubic(fr)) - 34 - Math.sin(fr * Math.PI) * 28 * (k1 - k0);
+            this.icon(ctx, c.icon || 'user', px, py, 64, 10, { color: _DG.cream, bg: 'circle', bgColor: c.color || _DG.ink, anim: 'none' });
+          }
+        },
+
+        // ---- 양팔저울: tilt -1(왼쪽이 무거움) ~ +1(오른쪽이 무거움), tiltAt 시점부터 기울며 출렁임 ----
+        //  balanceScale(ctx, lt, { cx, cy, width, left:{label, icon, color}, right:{…}, tilt, tiltAt, tiltDuration, startDelay })
+        balanceScale(ctx, lt, o = {}) {
+          const cx = o.cx ?? 960, cy = o.cy ?? 560, Wd = o.width ?? 900, Lf = o.left || {}, Rt = o.right || {};
+          const p = clamp((lt - (o.startDelay || 0)) / 0.6); if (p <= 0) return;
+          const tt = clamp(o.tilt ?? 0, -1, 1), tAt = o.tiltAt ?? 0, q = clamp((lt - tAt) / (o.tiltDuration ?? 1.0));
+          const osc = lt >= tAt + (o.tiltDuration ?? 1.0) ? Math.sin((lt - tAt - (o.tiltDuration ?? 1.0)) * 8) * Math.exp(-(lt - tAt - (o.tiltDuration ?? 1.0)) * 2.4) * 0.25 : 0;
+          const ang = lt < tAt ? 0 : tt * (easeInOutCubic(q) + osc) * 0.2;
+          const py = cy - 150, half = Wd / 2, chain = 190, pw = 170;
+          ctx.save(); ctx.globalAlpha *= p;
+          ctx.fillStyle = _DG.taupe; ctx.beginPath(); ctx.moveTo(cx - 18, py); ctx.lineTo(cx + 18, py); ctx.lineTo(cx + 28, cy + 330); ctx.lineTo(cx - 28, cy + 330); ctx.closePath(); ctx.fill();
+          ctx.beginPath(); ctx.roundRect(cx - 150, cy + 322, 300, 26, 10); ctx.fill();
+          const lx = cx - half * Math.cos(ang), ly = py - half * Math.sin(ang), rx = cx + half * Math.cos(ang), ry = py + half * Math.sin(ang);
+          ctx.strokeStyle = _DG.ink; ctx.lineWidth = 14; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(rx, ry); ctx.stroke();
+          [[lx, ly, Lf], [rx, ry, Rt]].forEach(([ex, ey, sd]) => {
+            const panY = ey + chain, col = sd.color || _DG.navy;
+            ctx.strokeStyle = _DG.taupe; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex - pw, panY); ctx.moveTo(ex, ey); ctx.lineTo(ex + pw, panY); ctx.stroke();
+            ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect(ex - pw - 20, panY, (pw + 20) * 2, 22, 11); ctx.fill();
+            ctx.fillStyle = _DG.cream; ctx.strokeStyle = _DG.line; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(ex - 150, panY - 200, 300, 190, 20); ctx.fill(); ctx.stroke();
+            if (sd.icon) this.icon(ctx, sd.icon, ex, panY - 146, 80, 10, { color: _DG.cream, bg: 'circle', bgColor: col, anim: 'none' });
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const s = _dgFit(ctx, sd.label || '', 270, 40, 700); ctx.fillStyle = _DG.ink; ctx.font = _dgFont(700, s); ctx.fillText(sd.label || '', ex, panY - 62);
+          });
+          ctx.fillStyle = _DG.ochre; ctx.beginPath(); ctx.arc(cx, py, 22, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        },
+
+        // ---- 깔때기: levels 위→아래로 좁아짐 ({label, value, color}) ----
+        funnel(ctx, lt, o = {}) {
+          const lv = o.levels || [], n = lv.length; if (!n) return null;
+          const cx = o.cx ?? 960, cy = o.cy ?? 560, w = o.w ?? 1000, h = o.h ?? 520, minW = o.minW ?? w * 0.3, gap = o.gap ?? 8, lh = h / n, top = cy - h / 2;
+          lv.forEach((L, i) => {
+            const p = clamp((lt - _dgStart(o, i)) / 0.5); if (p <= 0) return;
+            const wt = w - (w - minW) * (i / n), wb = w - (w - minW) * ((i + 1) / n), y0 = top + i * lh + (1 - easeOutCubic(p)) * -24, y1 = y0 + lh - gap, yc = (y0 + y1) / 2;
+            ctx.save(); ctx.globalAlpha *= p; ctx.fillStyle = L.color || _DG_PAL[i % _DG_PAL.length];
+            ctx.beginPath(); ctx.moveTo(cx - wt / 2, y0); ctx.lineTo(cx + wt / 2, y0); ctx.lineTo(cx + wb / 2, y1); ctx.lineTo(cx - wb / 2, y1); ctx.closePath(); ctx.fill();
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = _DG.cream;
+            const s = _dgFit(ctx, L.label || '', wb * 0.88, o.labelSize ?? 44, 700); ctx.font = _dgFont(700, s); ctx.fillText(L.label || '', cx, yc - (L.value ? 16 : 0));
+            if (L.value) { ctx.font = _dgFont(500, s * 0.62); ctx.fillText(String(L.value), cx, yc + 24); }
+            ctx.restore();
+          });
+          return { cx, cy, w, h, top };
+        },
+
+        // ---- 동심원: rings 는 바깥 → 안쪽 순서 ({label,color}). order:'outerFirst'|'innerFirst' ----
+        concentric(ctx, lt, o = {}) {
+          const rg = o.rings || [], n = rg.length; if (!n) return null;
+          const cx = o.cx ?? 960, cy = o.cy ?? 560, r = o.r ?? 330, innerFirst = o.order === 'innerFirst';
+          const R = i => r * (1 - 0.78 * i / n);
+          rg.forEach((L, i) => {
+            const rank = innerFirst ? n - 1 - i : i, p = clamp((lt - _dgStart(o, rank)) / 0.5); if (p <= 0) return;
+            const rr = R(i) * (0.7 + 0.3 * easeOutBack(p));
+            ctx.save(); ctx.globalAlpha *= clamp(p * 2); ctx.fillStyle = L.color || _DG_PAL[i % _DG_PAL.length]; ctx.strokeStyle = _DG.cream; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            ctx.restore();
+          });
+          rg.forEach((L, i) => {
+            const rank = innerFirst ? n - 1 - i : i, p = clamp((lt - _dgStart(o, rank) - 0.25) / 0.4); if (p <= 0) return;
+            const band = i < n - 1 ? R(i) - R(i + 1) : R(i), yy = i < n - 1 ? cy - (R(i) + R(i + 1)) / 2 : cy;
+            ctx.save(); ctx.globalAlpha *= p; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = _DG.cream;
+            const s = _dgFit(ctx, L.label || '', R(i) * 1.1, Math.min(o.labelSize ?? 38, band * 0.55), 700); ctx.font = _dgFont(700, s); ctx.fillText(L.label || '', cx, yy);
+            ctx.restore();
+          });
+          return { cx, cy, r };
+        },
+
+        // ---- 좌우 비교 카드: operator = 'arrow' | 'equals' | 'notEqual' | 'vs' ----
+        //  compareCards(ctx, lt, { cx, cy, cardW, cardH, gap, left:{tag,icon,color,label,sub,at}, right:{…}, operator, opAt, labelSize })
+        compareCards(ctx, lt, o = {}) {
+          const cx = o.cx ?? 960, cy = o.cy ?? 540, w = o.cardW ?? 620, h = o.cardH ?? 540, gap = o.gap ?? 260;
+          const lx = cx - (w / 2 + gap / 2), rx = cx + (w / 2 + gap / 2), Lf = o.left || {}, Rt = o.right || {};
+          _dgNodeCard(this, ctx, lt, lx, cy, w, h, Lf, Lf.at ?? 0, o);
+          _dgNodeCard(this, ctx, lt, rx, cy, w, h, Rt, Rt.at ?? 0.5, o);
+          const op = o.operator || 'arrow', opAt = o.opAt ?? ((Rt.at ?? 0.5) + 0.4), p = clamp((lt - opAt) / 0.4); if (p <= 0) return;
+          if (op === 'arrow') this.icon(ctx, 'arrowRight', cx, cy, 110, lt - opAt, { color: _DG.cream, bg: 'circle', bgColor: _DG.taupe, anim: 'pop' });
+          else {
+            const r = 56 * easeOutBack(p); ctx.save(); ctx.globalAlpha *= clamp(p * 2); ctx.fillStyle = _DG.taupe; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = _DG.cream; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = _dgFont(700, op === 'vs' ? 40 : 64);
+            ctx.fillText(op === 'equals' ? '=' : op === 'notEqual' ? '≠' : 'VS', cx, cy + 2); ctx.restore();
+          }
+        },
+
+        // ---- 연속성: 앞 장면의 단어/아이콘을 다음 장면으로 "이어받아" 이동·축소(또는 확대) ----
+        //  carry(ctx, lt, { kind:'text'|'icon', content, from:{x,y,size,color}, to:{x,y,size,color}, delay, duration(0.7), outAt, outDuration, color, bg, bgColor, fontWeight })
+        //  앞 장면 마지막 모습(from)과 같은 좌표·크기로 시작하므로 장면이 끊겨도 같은 요소가 이어져 보인다.
+        carry(ctx, lt, o = {}) {
+          const f = o.from || {}, g = o.to || f, k = easeInOutCubic((lt - (o.delay ?? 0)) / (o.duration ?? 0.7));
+          const L = (a, b) => a + (b - a) * k;
+          const x = L(f.x ?? 960, g.x ?? 960), y = L(f.y ?? 540, g.y ?? 540), s = L(f.size ?? 100, g.size ?? 100);
+          const al = (o.opacity ?? 1) * (o.outAt != null ? 1 - clamp((lt - o.outAt) / (o.outDuration ?? 0.4)) : 1);
+          if (al <= 0) return;
+          ctx.save(); ctx.globalAlpha *= al;
+          if (o.kind === 'icon') {
+            const hasBg = o.bg !== null;
+            this.icon(ctx, o.content, x, y, s, 10, { color: o.color || (hasBg ? _DG.cream : _DG.rust), bg: hasBg ? (o.bg || 'circle') : null, bgColor: o.bgColor || _DG.rust, anim: 'none' });
+          } else {
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            const fit = _dgFit(ctx, String(o.content).split('\n')[0], o.maxWidth ?? 1640, s, o.fontWeight ?? 700);
+            ctx.fillStyle = _dgMix(f.color || o.color || _DG.ink, g.color || o.color || _DG.ink, k); ctx.font = _dgFont(o.fontWeight ?? 700, fit);
+            String(o.content).split('\n').forEach((ln, i, a) => ctx.fillText(ln, x, y + (i - (a.length - 1) / 2) * fit * 1.3));
+          }
+          ctx.restore();
+        },
+
+        // ---- 챕터 목차: 상단 귀퉁이에 전체 흐름(짧은 어절 + 접속사)을 띄우고 현재 챕터를 강조 ----
+        //  chapterIndex(ctx, t, [{start, label}], { layout:'horizontal'|'vertical', x, y, fontSize(20), maxW, activeColor, pastColor, futureColor }) → { bottom }
+        chapterIndex(ctx, t, chapters, o = {}) {
+          const n = (chapters || []).length; if (!n) return { bottom: 0 };
+          const fs0 = o.fontSize ?? 20, x0 = o.x ?? 48, y0 = o.y ?? 40, maxW = o.maxW ?? 1824;
+          const aCol = o.activeColor || _DG.rust, pCol = o.pastColor || _DG.taupe, fCol = o.futureColor || '#B3A998';
+          const act = chapters.map((c, i) => {
+            const e = i + 1 < n ? chapters[i + 1].start : Infinity;
+            if (t < c.start) return 0;
+            if (t < e) return easeOutCubic((t - c.start) / 0.4);
+            return 1 - easeOutCubic((t - e) / 0.4);
+          });
+          const done = i => i + 1 < n && t >= chapters[i + 1].start;
+          ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+          let bottom;
+          if (o.layout === 'vertical') {
+            const lh = fs0 + 14;
+            chapters.forEach((c, i) => {
+              const y = y0 + i * lh, a = act[i];
+              ctx.globalAlpha = 1; ctx.fillStyle = a > 0.01 ? _dgMix(done(i) ? pCol : fCol, aCol, a) : (done(i) ? pCol : fCol);
+              ctx.beginPath(); ctx.arc(x0 + 6, y, 4 + 3 * a, 0, Math.PI * 2); ctx.fill();
+              ctx.font = _dgFont(a > 0.5 ? 700 : 500, fs0); ctx.fillText(c.label, x0 + 22, y + 1);
+            });
+            bottom = y0 + (n - 1) * lh + lh / 2;
+          } else {
+            let fs = fs0; const padX = 14, sepW = o.sepWidth ?? 34;
+            const measure = () => { ctx.font = _dgFont(600, fs); const ws = chapters.map(c => ctx.measureText(c.label).width + padX * 2); return [ws, ws.reduce((a, b) => a + b, 0) + sepW * (n - 1)]; };
+            let [ws, total] = measure();
+            while (total > maxW && fs > 14) { fs -= 1; [ws, total] = measure(); }
+            const h = fs + 16; let x = x0;
+            chapters.forEach((c, i) => {
+              const a = act[i];
+              if (a > 0.01) { ctx.globalAlpha = a; ctx.fillStyle = aCol; ctx.beginPath(); ctx.roundRect(x, y0 - h / 2, ws[i], h, h / 2); ctx.fill(); }
+              ctx.globalAlpha = 1; ctx.fillStyle = _dgMix(done(i) ? pCol : fCol, _DG.cream, a);
+              ctx.font = _dgFont(600, fs); ctx.textAlign = 'left'; ctx.fillText(c.label, x + padX, y0 + 1);
+              x += ws[i];
+              if (i < n - 1) { ctx.fillStyle = fCol; ctx.textAlign = 'center'; ctx.fillText('›', x + sepW / 2, y0 + 1); x += sepW; }
+            });
+            bottom = y0 + h / 2;
+          }
+          ctx.restore();
+          return { bottom };
+        },
+
+        // ---- 챕터 전환: 장면 전환은 "챕터가 바뀔 때"만, 종류는 챕터마다 돌려 씀(같은 종류 연속 금지) ----
+        //  chapterTransitions(ctx, t, chapters, { transDur(0.5), color, types:['wipe','iris','blinds','gradient','flash'], offset })
+        chapterTransitions(ctx, t, chapters, o = {}) {
+          const d = o.transDur ?? 0.5, color = o.color || '#EFE9DC', types = o.types || ['wipe', 'iris', 'blinds', 'gradient', 'flash'], off = o.offset ?? 0;
+          for (let k = 1; k < (chapters || []).length; k++) {
+            const b = chapters[k].start, type = types[(k - 1 + off) % types.length];
+            let mode = null, p = 0;
+            if (t >= b - d && t < b) { mode = 'out'; p = (t - (b - d)) / d; }
+            else if (t >= b && t < b + d) { mode = 'in'; p = (t - b) / d; }
+            if (!mode) continue;
+            if (type === 'iris') this.iris(ctx, p, mode, 960, 540, color);
+            else if (type === 'wipe') this.wipe(ctx, p, mode, color);
+            else if (type === 'blinds') this.shutterBlinds(ctx, p, mode, 12, color);
+            else if (type === 'flash') this.flash(ctx, p, mode, '#FFFDF9');
+            else if (type === 'glitch') this.glitchCut(ctx, p, t, mode);
+            else if (type === 'gradient') this.gradientWipe(ctx, p, { mode, color });
+            break;
+          }
         }
+
       };
     }
 
