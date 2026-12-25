@@ -189,7 +189,7 @@
 
   <script>
     // =========================================================================
-    // [CORE ENGINE] 모션 그래픽 + 화면전환 + 차트 8종 + 도식 부품(피라미드·사다리·계단·저울·흐름도·타임라인·깔때기·동심원·비교카드) + 챕터 목차/챕터 전환/carry + AE 타이포 37종 + 아이콘 77종 + AE 이펙트 8종 + 블러 7종 + 숫자 모션 12종
+    // [CORE ENGINE] 모션 그래픽 + 화면전환 + 차트 8종 + 도식 부품(피라미드·사다리·계단·저울·흐름도·타임라인·깔때기·동심원·비교카드) + 인포그래픽 부품(인과·상관·과정·순환·피드백·상호작용·비교·반전·주석) + 챕터 목차/챕터 전환/carry + AE 타이포 37종 + 아이콘 77종 + AE 이펙트 8종 + 블러 7종 + 숫자 모션 12종
     // =========================================================================
     function createHF_FX() {
       const clamp = (v, min = 0, max = 1) => Math.min(Math.max(v, min), max);
@@ -613,6 +613,55 @@
           ctx.fillStyle = col; ctx.beginPath(); ctx.arc(cx - w / 2 + 38, cy - h / 2 + 38, 24, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = _DG.cream; ctx.font = _dgFont(700, 26); ctx.fillText(String(o._i + 1), cx - w / 2 + 38, cy - h / 2 + 40);
         }
+        ctx.restore();
+      }
+
+      // ---------------------------------------------------------------------
+      // [K-helpers] 인포그래픽 공용 헬퍼 (인과·상관·과정·순환·피드백·비교·반전·주석)
+      // ---------------------------------------------------------------------
+      const _dgQuad = (x1, y1, qx, qy, x2, y2, n = 40) => { const out = []; for (let i = 0; i <= n; i++) { const t = i / n, u = 1 - t; out.push([u * u * x1 + 2 * u * t * qx + t * t * x2, u * u * y1 + 2 * u * t * qy + t * t * y2]); } return out; };
+      // 폴리라인을 progress p(0~1)까지 그리고 끝에 화살촉
+      function _dgDrawPath(ctx, pts, p, color, lw, head, dash) {
+        if (p <= 0 || pts.length < 2) return;
+        const m = Math.max(1, Math.min(pts.length - 1, Math.round((pts.length - 1) * clamp(p))));
+        ctx.save(); ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        if (dash) ctx.setLineDash(dash);
+        ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i <= m; i++) ctx.lineTo(pts[i][0], pts[i][1]); ctx.stroke(); ctx.setLineDash([]);
+        if (head && p >= 0.98) {
+          const a = pts[Math.max(0, m - 3)], b = pts[m], ang = Math.atan2(b[1] - a[1], b[0] - a[0]), s = lw * 3.6;
+          ctx.beginPath(); ctx.moveTo(b[0], b[1]);
+          ctx.lineTo(b[0] - s * Math.cos(ang - 0.5), b[1] - s * Math.sin(ang - 0.5));
+          ctx.lineTo(b[0] - s * Math.cos(ang + 0.5), b[1] - s * Math.sin(ang + 0.5));
+          ctx.closePath(); ctx.fill();
+        }
+        ctx.restore();
+      }
+      const _dgAlong = (pts, k) => { const f = clamp(k) * (pts.length - 1), i = Math.min(pts.length - 2, Math.floor(f)), r = f - i; return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * r, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * r]; };
+      function _dgBadge(ctx, x, y, text, color, r, fs) {
+        ctx.save(); ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = _DG.cream; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = _dgFont(700, fs); ctx.fillText(text, x, y + 1); ctx.restore();
+      }
+      function _dgPill(ctx, x, y, text, size, bg, fg, border) {
+        ctx.save(); ctx.font = _dgFont(600, size);
+        const w = ctx.measureText(text).width + size * 1.1, h = size * 1.7;
+        ctx.fillStyle = bg; ctx.strokeStyle = border || bg; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2); ctx.fill(); if (border) ctx.stroke();
+        ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x, y + 1); ctx.restore(); return w;
+      }
+      // 가로로 긴 카드: 왼쪽 아이콘 원 + 오른쪽 라벨(왼쪽 정렬)
+      function _dgWideCard(self, ctx, lt, cx, cy, w, h, node, start, o) {
+        const p = clamp((lt - start) / 0.5); if (p <= 0) return;
+        const sc = 0.92 + 0.08 * Math.min(1, easeOutBack(p)), a = clamp(p * 2), col = node.color || _DG.navy;
+        ctx.save(); ctx.globalAlpha *= a; ctx.translate(cx, cy); ctx.scale(sc, sc);
+        ctx.fillStyle = _DG.cream; ctx.strokeStyle = node.border || _DG.line; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, Math.min(h * 0.3, 30)); ctx.fill(); ctx.stroke();
+        ctx.restore();
+        ctx.save(); ctx.globalAlpha *= a; ctx.textBaseline = 'middle';
+        const isz = Math.min(h * 0.62, 84), ix = cx - w / 2 + h * 0.5;
+        if (node.icon) self.icon(ctx, node.icon, ix, cy, isz, lt - start - 0.1, { color: _DG.cream, bg: 'circle', bgColor: col, anim: 'pop' });
+        else { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(ix, cy, isz / 2, 0, Math.PI * 2); ctx.fill(); }
+        const tx = cx - w / 2 + h + 4, tw = w - h - 26, fs = o.labelSize ?? 38, ls = String(node.label || '').split('\n');
+        ctx.textAlign = 'left';
+        ls.forEach((ln, k) => { const s = _dgFit(ctx, ln, tw, fs, 700); ctx.fillStyle = _DG.ink; ctx.font = _dgFont(700, s); ctx.fillText(ln, tx, cy + (k - (ls.length - 1) / 2) * fs * 1.25 - (node.sub ? 12 : 0)); });
+        if (node.sub) { const s = _dgFit(ctx, node.sub, tw, fs * 0.62, 500); ctx.fillStyle = _DG.taupe; ctx.font = _dgFont(500, s); ctx.fillText(node.sub, tx, cy + fs * 0.62); }
         ctx.restore();
       }
 
@@ -3906,13 +3955,13 @@
         },
 
         // ---- 피라미드(계급도): levels[0] = 맨 위 ----
-        //  pyramid(ctx, lt, { levels:[{label, sub, color}], cx, cy, w, h, gap, order:'bottomUp'|'topDown', startTimes|startDelay+stagger,
+        //  pyramid(ctx, lt, { levels:[{label, sub, color}], cx, cy, w, h, gap, order:'bottomUp'|'topDown', startTimes|startDelay+stagger, invertAt|inverted(전복: 거꾸로 뒤집힘),
         //                     highlight:index|[index…], highlightAt, labelSize,
         //                     ladders:[{ from:아래층index, to:위층index, offset:(cx 기준 px), start(초), rungs, missing:[rung index], climber:{start,duration,stopAt,icon,color} }] })
         //  층 사이사이에 사다리를 놓는 장면은 ladders 로 "같은 피라미드 위에" 추가한다(앞 장면과 이어지는 그림).
         pyramidLayout(o = {}) {
           const cx = o.cx ?? 960, cy = o.cy ?? 560, w = o.w ?? 1000, h = o.h ?? 560, n = (o.levels || []).length || 1, gap = o.gap ?? 8;
-          const top = cy - h / 2, lh = h / n, wAt = y => w * ((y - top) / h), levels = [];
+          const top = cy - h / 2, lh = h / n, inv = clamp(o.invert ?? 0), wAt = y => w * (((y - top) / h) * (1 - inv) + (1 - (y - top) / h) * inv), levels = [];
           for (let i = 0; i < n; i++) {
             const y0 = top + i * lh, y1 = y0 + lh - gap, yc = (y0 + y1) / 2;
             levels.push({ i, y0, y1, yc, w0: wAt(y0), w1: wAt(y1), wc: wAt(yc) });
@@ -3921,7 +3970,8 @@
         },
         pyramid(ctx, lt, o = {}) {
           const lv = o.levels || []; if (!lv.length) return null;
-          const G = this.pyramidLayout(o), n = lv.length, order = o.order || 'bottomUp';
+          const inv = o.invertAt != null ? easeInOutCubic((lt - o.invertAt) / (o.invertDuration ?? 1.2)) : (o.inverted ? 1 : 0);   // 전복: 0 → 1 이면 피라미드가 거꾸로 뒤집힘
+          const G = this.pyramidLayout(Object.assign({}, o, { invert: inv })), n = lv.length, order = o.order || 'bottomUp';
           const hi = o.highlight == null ? null : [].concat(o.highlight), hiAt = o.highlightAt ?? 0, lsz = o.labelSize ?? 44;
           lv.forEach((L, i) => {
             const rank = order === 'bottomUp' ? n - 1 - i : i;
@@ -4176,6 +4226,370 @@
             else if (type === 'gradient') this.gradientWipe(ctx, p, { mode, color });
             break;
           }
+        },
+
+        // =====================================================================
+        // [K] 인포그래픽 부품 — 인과·상관·과정·순서/순환·열거·반전·피드백·상호작용·비교·주석
+        //  공통 규칙은 [J] 와 같다: lt = 장면 경과 초, 항목 등장 시각은 startTimes[i](=SRT 시각) 또는 startDelay + i*stagger.
+        // =====================================================================
+
+        // ---------- 인과관계 ----------
+        // 원인 → 결과 사슬. links[i] = { label('때문에' 등 4자 이내), sign('+'|'−') } : 화살표 위 라벨/증감 배지
+        //  causalChain(ctx, lt, { nodes:[{label, icon, color, sub}], links:[…], cx, cy, itemW, itemH, arrowGap, startTimes })
+        causalChain(ctx, lt, o = {}) {
+          const nodes = o.nodes || [], n = nodes.length; if (!n) return null;
+          const links = o.links || [], h = o.itemH ?? 340;
+          const L = this.layoutRow(n, { cx: o.cx, cy: o.cy, itemW: o.itemW ?? 280, gap: o.arrowGap ?? 170, maxW: o.maxW });
+          nodes.forEach((nd, i) => {
+            const st = _dgStart(o, i);
+            _dgNodeCard(this, ctx, lt, L.xs[i], L.cy, L.itemW, h, nd, st, Object.assign({}, o, { _i: i }));
+            if (i === 0) return;
+            const x1 = L.xs[i - 1] + L.itemW / 2 + 14, x2 = L.xs[i] - L.itemW / 2 - 14, ap = easeOutCubic((lt - (st - 0.2)) / 0.4), lk = links[i - 1];
+            _dgArrow(ctx, x1, L.cy, x2, L.cy, ap, o.arrowColor || _DG.taupe, 6);
+            if (lk && ap > 0.6) {
+              const mx = (x1 + x2) / 2; ctx.save(); ctx.globalAlpha *= clamp((ap - 0.6) / 0.4);
+              if (lk.sign) _dgBadge(ctx, mx, L.cy + 40, lk.sign, (lk.sign === '−' || lk.sign === '-') ? _DG.navy : _DG.rust, 22, 30);
+              if (lk.label) _dgPill(ctx, mx, L.cy - 46, lk.label, 28, _DG.cream, _DG.ink, _DG.line);
+              ctx.restore();
+            }
+          });
+          return L;
+        },
+
+        // 여러 원인 → 하나의 결과(mode 'in') / 하나의 원인 → 여러 결과(mode 'out')
+        //  fan(ctx, lt, { mode:'in'|'out', items:[{label, icon, color, sub}], center:{label, icon, color}, cx, cy, separation, itemW, itemH, centerAt, startTimes })
+        fan(ctx, lt, o = {}) {
+          const items = o.items || [], n = items.length; if (!n) return null;
+          const mode = o.mode || 'in', cx = o.cx ?? 960, cy = o.cy ?? 560, W = o.itemW ?? 540, H = o.itemH ?? 118, sep = o.separation ?? 700, CW = 380, CH = 320;
+          const dir = mode === 'in' ? -1 : 1, ixc = cx + dir * sep / 2, cxc = cx - dir * sep / 2;
+          const C = this.layoutColumn(n, { cx: ixc, cy, itemH: H, gap: 26, maxH: 700 });
+          const base = o.startDelay || 0, stag = o.stagger ?? 0.45;
+          const its = items.map((_, i) => (o.startTimes && o.startTimes[i] != null) ? o.startTimes[i] : base + (mode === 'in' ? 0 : 0.7) + i * stag);
+          const cAt = o.centerAt ?? (mode === 'in' ? Math.max(...its) + 0.5 : base);
+          const color = (o.center && o.center.color) || _DG.rust;
+          items.forEach((it, i) => {
+            const ey = cy + (C.ys[i] - cy) * 0.28;
+            const sx = ixc + (mode === 'in' ? 1 : -1) * (W / 2 + 14), ex = cxc + (mode === 'in' ? -1 : 1) * (CW / 2 + 14);
+            const pts = mode === 'in' ? [[sx, C.ys[i]], [ex, ey]] : [[ex, ey], [sx, C.ys[i]]];
+            _dgDrawPath(ctx, pts, easeOutCubic((lt - (mode === 'in' ? its[i] + 0.25 : its[i] - 0.3)) / 0.45), o.arrowColor || _DG.taupe, 5, true);
+            _dgWideCard(this, ctx, lt, ixc, C.ys[i], W, H, it, its[i], o);
+          });
+          _dgNodeCard(this, ctx, lt, cxc, cy, CW, CH, Object.assign({ color }, o.center || {}), cAt, Object.assign({}, o, { labelSize: 46, iconSize: 120 }));
+          return { itemsX: ixc, centerX: cxc };
+        },
+
+        // ---------- 상관관계 ----------
+        //  correlation(ctx, lt, { a:{label,color}, b:{label,color}, mode:'positive'|'negative'|'none', badge, note, cx, cy, w, h, startDelay, drawDuration })
+        //  두 곡선이 함께/반대로/따로 움직이는 모습. note 는 하단 경고 알약(예: '상관 ≠ 인과')
+        correlation(ctx, lt, o = {}) {
+          const cx = o.cx ?? 960, cy = o.cy ?? 540, w = o.w ?? 1160, h = o.h ?? 480, mode = o.mode || 'positive', A = o.a || {}, B = o.b || {};
+          const ca = A.color || _DG.rust, cb = B.color || _DG.navy, t0 = o.startDelay || 0, p = clamp((lt - t0) / 0.5); if (p <= 0) return;
+          const x0 = cx - w / 2, y0 = cy - h / 2, px0 = x0 + 60, pw = w - 120, py0 = y0 + h - 50, ph = h - 150;
+          ctx.save(); ctx.globalAlpha *= p;
+          ctx.fillStyle = _DG.cream; ctx.strokeStyle = _DG.line; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(x0, y0, w, h, 24); ctx.fill(); ctx.stroke();
+          ctx.strokeStyle = '#EEE7D8'; ctx.lineWidth = 2; for (let g = 0; g < 4; g++) { const gy = py0 - ph * g / 3; ctx.beginPath(); ctx.moveTo(px0, gy); ctx.lineTo(px0 + pw, gy); ctx.stroke(); }
+          const sa = x => 0.5 + 0.28 * Math.sin(x * 6.0 + 0.4) + 0.1 * Math.sin(x * 14 + 1.0);
+          const sb = x => mode === 'positive' ? sa(x) * 0.9 + 0.05 + 0.03 * Math.sin(x * 30) : mode === 'negative' ? 0.95 - sa(x) * 0.9 - 0.03 * Math.sin(x * 30) : 0.5 + 0.25 * Math.sin(x * 3.1 + 2.0) + 0.1 * Math.sin(x * 9.0);
+          const dp = clamp((lt - t0 - 0.4) / (o.drawDuration ?? 2.2));
+          [[sa, ca], [sb, cb]].forEach(([fn, col]) => {
+            ctx.strokeStyle = col; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.beginPath();
+            const N = 120, m = Math.floor(N * dp);
+            for (let i = 0; i <= m; i++) { const u = i / N, X = px0 + pw * u, Y = py0 - ph * fn(u); if (i === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y); }
+            ctx.stroke();
+            if (dp > 0) { const u = m / N; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(px0 + pw * u, py0 - ph * fn(u), 11, 0, Math.PI * 2); ctx.fill(); }
+          });
+          ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+          [[A, ca, 0], [B, cb, 1]].forEach(([s, col, k]) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x0 + 54 + k * 330, y0 + 44, 12, 0, Math.PI * 2); ctx.fill(); const fs = _dgFit(ctx, s.label || '', 250, 34, 700); ctx.fillStyle = _DG.ink; ctx.font = _dgFont(700, fs); ctx.fillText(s.label || '', x0 + 78 + k * 330, y0 + 45); });
+          ctx.restore();
+          const bt = o.badge || (mode === 'positive' ? '같이 움직인다' : mode === 'negative' ? '반대로 움직인다' : '서로 무관하다');
+          if (dp > 0.95) { ctx.save(); ctx.globalAlpha *= clamp((lt - t0 - 0.4 - (o.drawDuration ?? 2.2)) / 0.4 + 0.5); _dgPill(ctx, x0 + w - 190, y0 + 44, bt, 30, mode === 'none' ? _DG.taupe : _DG.sage, _DG.cream); ctx.restore(); }
+          if (o.note) { const q = clamp((lt - t0 - 0.4 - (o.drawDuration ?? 2.2) - 0.4) / 0.4); if (q > 0) { ctx.save(); ctx.globalAlpha *= q; _dgPill(ctx, cx, y0 + h + 62, o.note, 40, _DG.rust, _DG.cream); ctx.restore(); } }
+        },
+
+        // ---------- 과정 / 프로세스 ----------
+        //  chevronProcess(ctx, lt, { steps:[{label, sub, color}], cx, cy, itemW, itemH, notch, numbered, labelSize, startTimes })
+        chevronProcess(ctx, lt, o = {}) {
+          const st = o.steps || [], n = st.length; if (!n) return null;
+          const h = o.itemH ?? 170, d = o.notch ?? 44, L = this.layoutRow(n, { cx: o.cx, cy: o.cy, itemW: o.itemW ?? 360, gap: 10 - d, maxW: o.maxW ?? 1800 });
+          const cy = L.cy, w = L.itemW;
+          st.forEach((s, i) => {
+            const t0 = _dgStart(o, i), p = clamp((lt - t0) / 0.5); if (p <= 0) return;
+            const x = L.xs[i] - (1 - easeOutCubic(p)) * 60, col = s.color || _DG_PAL[i % _DG_PAL.length];
+            ctx.save(); ctx.globalAlpha *= clamp(p * 2); ctx.fillStyle = col;
+            ctx.beginPath(); ctx.moveTo(x - w / 2, cy - h / 2); ctx.lineTo(x + w / 2 - d, cy - h / 2); ctx.lineTo(x + w / 2, cy); ctx.lineTo(x + w / 2 - d, cy + h / 2); ctx.lineTo(x - w / 2, cy + h / 2); if (i > 0) ctx.lineTo(x - w / 2 + d, cy); ctx.closePath(); ctx.fill();
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = _DG.cream;
+            const tx = x + (i > 0 ? d * 0.25 : -d * 0.25), lsz = o.labelSize ?? 44;
+            if (o.numbered) { ctx.font = _dgFont(600, 24); ctx.fillText('STEP ' + (i + 1), tx, cy - 34); }
+            const fs = _dgFit(ctx, s.label || '', w - d * 2.4, lsz, 700); ctx.font = _dgFont(700, fs); ctx.fillText(s.label || '', tx, cy + (o.numbered ? 12 : 0));
+            if (s.sub) { const f2 = _dgFit(ctx, s.sub, w - 20, 30, 500); ctx.fillStyle = _DG.taupe; ctx.font = _dgFont(500, f2); ctx.fillText(s.sub, x, cy + h / 2 + 44); }
+            ctx.restore();
+          });
+          return L;
+        },
+
+        // 세로 단계 목록(번호 원 + 연결선). style: 'number' | 'check' | 'bullet'  — checklist 는 style:'check' 별칭
+        //  stepList(ctx, lt, { steps:[{label, sub}], style, cx, cy, w, itemH, gap, labelSize, color, startTimes })
+        stepList(ctx, lt, o = {}) {
+          const items = o.steps || o.items || [], n = items.length; if (!n) return null;
+          const style = o.style || 'number', W = o.w ?? 1100, cx = o.cx ?? 960, cy = o.cy ?? 560;
+          const C = this.layoutColumn(n, { cx, cy, itemH: o.itemH ?? 120, gap: o.gap ?? 30, maxH: o.maxH ?? 700 });
+          const r = Math.min(34, C.itemH * 0.36), fs0 = o.labelSize ?? Math.min(50, C.itemH * 0.42), col0 = o.color || _DG.navy;
+          ctx.save(); let mw = 0; items.forEach(it => { ctx.font = _dgFont(700, fs0); mw = Math.max(mw, ctx.measureText(it.label || '').width); if (it.sub) { ctx.font = _dgFont(500, fs0 * 0.62); mw = Math.max(mw, ctx.measureText(it.sub).width); } }); ctx.restore();
+          const bw = Math.min(W, r * 2 + 30 + mw), x0 = cx - bw / 2;   // 글자 폭에 맞춰 블록 전체를 가로 중앙에 둔다
+          items.forEach((it, i) => {
+            const st = _dgStart(o, i), p = clamp((lt - st) / 0.45), col = it.color || col0, y = C.ys[i];
+            if (i > 0) { const k = easeOutCubic((lt - (st - 0.25)) / 0.35); if (k > 0) { ctx.save(); ctx.strokeStyle = _DG.line; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x0 + r, C.ys[i - 1] + r + 6); ctx.lineTo(x0 + r, C.ys[i - 1] + r + 6 + (y - C.ys[i - 1] - 2 * r - 12) * k); ctx.stroke(); ctx.restore(); } }
+            if (p <= 0) return;
+            ctx.save(); ctx.globalAlpha *= clamp(p * 2); ctx.translate(x0 + r, y); ctx.scale(0.7 + 0.3 * Math.min(1, easeOutBack(p)), 0.7 + 0.3 * Math.min(1, easeOutBack(p))); ctx.translate(-(x0 + r), -y);
+            ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x0 + r, y, r, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = _DG.cream; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            if (style === 'number') { ctx.font = _dgFont(700, r * 1.0); ctx.fillText(String(i + 1), x0 + r, y + 1); }
+            else if (style === 'check') { ctx.strokeStyle = _DG.cream; ctx.lineWidth = r * 0.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(x0 + r - r * 0.4, y + r * 0.02); ctx.lineTo(x0 + r - r * 0.08, y + r * 0.34); ctx.lineTo(x0 + r + r * 0.44, y - r * 0.3); ctx.stroke(); }
+            else { ctx.beginPath(); ctx.arc(x0 + r, y, r * 0.32, 0, Math.PI * 2); ctx.fill(); }
+            ctx.restore();
+            ctx.save(); ctx.globalAlpha *= clamp((p - 0.2) / 0.6); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+            const tx = x0 + r * 2 + 30, tw = bw - r * 2 - 30 + 4, s1 = _dgFit(ctx, it.label || '', tw, fs0, 700);
+            ctx.fillStyle = _DG.ink; ctx.font = _dgFont(700, s1); ctx.fillText(it.label || '', tx + (1 - easeOutCubic(p)) * 30, y - (it.sub ? s1 * 0.32 : 0));
+            if (it.sub) { const s2 = _dgFit(ctx, it.sub, tw, s1 * 0.62, 500); ctx.fillStyle = _DG.taupe; ctx.font = _dgFont(500, s2); ctx.fillText(it.sub, tx, y + s1 * 0.52); }
+            ctx.restore();
+          });
+          return C;
+        },
+        checklist(ctx, lt, o = {}) { return this.stepList(ctx, lt, Object.assign({ style: 'check' }, o)); },
+
+        // ---------- 순서 / 순환 / 피드백 ----------
+        // 노드를 타원 위에 배치하고 곡선 화살표로 이어 순환 구조를 표현. signs[i] = i→i+1 화살표의 '+'/'−' 배지(인과 루프)
+        //  cycleDiagram(ctx, lt, { nodes:[{label, icon, color}], cx, cy, r, rx, nodeW, nodeH, signs:[], center:{type:'R'|'B', text, label, color}, clockwise, pulse, startTimes })
+        cycleDiagram(ctx, lt, o = {}) {
+          const nodes = o.nodes || [], n = nodes.length; if (n < 2) return null;
+          const cx = o.cx ?? 960, cy = o.cy ?? 570, ry = o.r ?? 250, rx = o.rx ?? ry * 1.6, nw = o.nodeW ?? 280, nh = o.nodeH ?? 170, cw = o.clockwise === false ? -1 : 1, signs = o.signs || [];
+          const ang = i => -Math.PI / 2 + cw * i * 2 * Math.PI / n, pt = a => [cx + rx * Math.cos(a), cy + ry * Math.sin(a)];
+          const sts = nodes.map((_, i) => _dgStart(o, i)), gA = Math.min(0.5, (2 * Math.PI / n) * 0.27), step = 2 * Math.PI / n;
+          for (let i = 0; i < n; i++) {
+            const j = (i + 1) % n, a0 = ang(i) + cw * gA, a1 = ang(i) + cw * step - cw * gA, pts = [];
+            for (let k = 0; k <= 36; k++) pts.push(pt(a0 + (a1 - a0) * k / 36));
+            const tArc = (j === 0 ? sts[n - 1] + 0.55 : sts[j]) - 0.25, p = easeOutCubic((lt - tArc) / 0.5);
+            _dgDrawPath(ctx, pts, p, o.arrowColor || _DG.taupe, 6, true);
+            if (signs[i] && p > 0.7) { const m = pts[18]; ctx.save(); ctx.globalAlpha *= clamp((p - 0.7) / 0.3); _dgBadge(ctx, m[0], m[1], signs[i], (signs[i] === '−' || signs[i] === '-') ? _DG.navy : _DG.rust, 24, 32); ctx.restore(); }
+          }
+          nodes.forEach((nd, i) => { const q = pt(ang(i)); _dgNodeCard(this, ctx, lt, q[0], q[1], nw, nh, nd, sts[i], Object.assign({}, o, { _i: i, iconSize: 64, labelSize: 38 })); });
+          const cAt = o.centerAt ?? (sts[n - 1] + 0.9);
+          if (o.center && lt >= cAt) {
+            const C = o.center, p = clamp((lt - cAt) / 0.5), col = C.color || (C.type === 'B' ? _DG.navy : _DG.rust);
+            const txt = C.text || (C.type === 'B' ? 'B' : 'R'), lab = C.label || (C.type === 'B' ? '균형' : C.type === 'R' ? '강화' : '');
+            ctx.save(); ctx.globalAlpha *= clamp(p * 2); ctx.translate(cx, cy); ctx.scale(0.7 + 0.3 * Math.min(1, easeOutBack(p)), 0.7 + 0.3 * Math.min(1, easeOutBack(p)));
+            ctx.fillStyle = col; ctx.beginPath(); ctx.arc(0, 0, 86, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = _DG.cream; ctx.lineWidth = 5; ctx.lineCap = 'round'; const rot = (lt - cAt) * 1.6 * cw; ctx.beginPath(); ctx.arc(0, 0, 66, rot, rot + 1.9); ctx.stroke();
+            ctx.fillStyle = _DG.cream; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const cf = _dgFit(ctx, txt, 120, lab ? 62 : 54, 700); ctx.font = _dgFont(700, cf); ctx.fillText(txt, 0, lab ? -8 : 2);
+            if (lab) { ctx.font = _dgFont(600, 26); ctx.fillText(lab, 0, 38); }
+            ctx.restore();
+          }
+          const pAt = o.pulseAt ?? (cAt + 0.6);
+          if (o.pulse !== false && lt > pAt) { const a = ang(0) + cw * (lt - pAt) * 0.9, q = pt(a); ctx.save(); ctx.fillStyle = _DG.rust; ctx.strokeStyle = _DG.cream; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(q[0], q[1], 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore(); }
+          return { cx, cy, rx, ry };
+        },
+        // 피드백 루프(인과 루프 다이어그램): type 'R' = 강화(자기증폭), 'B' = 균형(자기조절). signs 로 각 화살표의 +/−
+        causalLoop(ctx, lt, o = {}) { return this.cycleDiagram(ctx, lt, Object.assign({}, o, { center: Object.assign({ type: o.type || 'R' }, o.center || {}) })); },
+
+        // ---------- 영향을 주고받음(상호작용) ----------
+        //  mutualInfluence(ctx, lt, { a:{label,icon,color}, b:{…}, labelAB, labelBA, cx, cy, gap, nodeW, nodeH, abAt, baAt, startTimes })
+        mutualInfluence(ctx, lt, o = {}) {
+          const cx = o.cx ?? 960, cy = o.cy ?? 560, gap = o.gap ?? 520, w = o.nodeW ?? 340, h = o.nodeH ?? 330, A = o.a || {}, B = o.b || {};
+          const ax = cx - (gap / 2 + w / 2), bx = cx + (gap / 2 + w / 2), sa = _dgStart(o, 0), sb = _dgStart(o, 1), abAt = o.abAt ?? (sb + 0.6), baAt = o.baAt ?? (abAt + 0.9);
+          _dgNodeCard(this, ctx, lt, ax, cy, w, h, A, sa, o); _dgNodeCard(this, ctx, lt, bx, cy, w, h, B, sb, o);
+          const x1 = ax + w / 2 + 16, x2 = bx - w / 2 - 16, top = _dgQuad(x1, cy - 40, cx, cy - 40 - 200, x2, cy - 40), bot = _dgQuad(x2, cy + 40, cx, cy + 40 + 200, x1, cy + 40);
+          const p1 = easeOutCubic((lt - abAt) / 0.7), p2 = easeOutCubic((lt - baAt) / 0.7);
+          _dgDrawPath(ctx, top, p1, A.color || _DG.rust, 7, true); _dgDrawPath(ctx, bot, p2, B.color || _DG.navy, 7, true);
+          if (o.labelAB && p1 > 0.5) { ctx.save(); ctx.globalAlpha *= clamp((p1 - 0.5) / 0.5); _dgPill(ctx, cx, cy - 40 - 100 - 40, o.labelAB, 34, _DG.cream, _DG.ink, A.color || _DG.rust); ctx.restore(); }
+          if (o.labelBA && p2 > 0.5) { ctx.save(); ctx.globalAlpha *= clamp((p2 - 0.5) / 0.5); _dgPill(ctx, cx, cy + 40 + 100 + 40, o.labelBA, 34, _DG.cream, _DG.ink, B.color || _DG.navy); ctx.restore(); }
+          [[top, p1, A.color, 0], [bot, p2, B.color, 0.5]].forEach(([pts, p, c, off]) => { if (p >= 0.98) { const k = ((lt - 0) * 0.45 + off) % 1, q = _dgAlong(pts, k); ctx.save(); ctx.fillStyle = c || _DG.rust; ctx.strokeStyle = _DG.cream; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(q[0], q[1], 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore(); } });
+        },
+        // 여럿이 서로 영향을 주고받는 관계망. edges: {from,to,label,bi,sign,at}. 위치 미지정 시 타원 위에 자동 배치
+        //  networkGraph(ctx, lt, { nodes:[{id,label,color,x,y}], edges:[…], cx, cy, rx, ry, nodeR, startTimes })
+        networkGraph(ctx, lt, o = {}) {
+          const nodes = o.nodes || [], n = nodes.length; if (!n) return null;
+          const cx = o.cx ?? 960, cy = o.cy ?? 570, rx = o.rx ?? 520, ry = o.ry ?? 270, nr = o.nodeR ?? 74;
+          const pos = nodes.map((nd, i) => nd.x != null ? [nd.x, nd.y] : [cx + rx * Math.cos(-Math.PI / 2 + i * 2 * Math.PI / n), cy + ry * Math.sin(-Math.PI / 2 + i * 2 * Math.PI / n)]);
+          const idx = id => nodes.findIndex(nd => (nd.id ?? nd.label) === id), sts = nodes.map((_, i) => _dgStart(o, i));
+          (o.edges || []).forEach(e => {
+            const a = idx(e.from), b = idx(e.to); if (a < 0 || b < 0) return;
+            const t0 = e.at ?? (Math.max(sts[a], sts[b]) + 0.4), p = easeOutCubic((lt - t0) / 0.5); if (p <= 0) return;
+            const dx = pos[b][0] - pos[a][0], dy = pos[b][1] - pos[a][1], dist = Math.hypot(dx, dy), ux = dx / dist, uy = dy / dist, tr = nr + 10;
+            const pts = [[pos[a][0] + ux * tr, pos[a][1] + uy * tr], [pos[b][0] - ux * tr, pos[b][1] - uy * tr]], col = e.color || (e.sign === '−' || e.sign === '-' ? _DG.navy : (o.edgeColor || _DG.taupe));
+            _dgDrawPath(ctx, pts, p, col, 5, true); if (e.bi) _dgDrawPath(ctx, [pts[1], pts[0]], p, col, 5, true);
+            if ((e.label || e.sign) && p > 0.7) { const mx = (pts[0][0] + pts[1][0]) / 2, my = (pts[0][1] + pts[1][1]) / 2; ctx.save(); ctx.globalAlpha *= clamp((p - 0.7) / 0.3); if (e.sign) _dgBadge(ctx, mx, my, e.sign, (e.sign === '−' || e.sign === '-') ? _DG.navy : _DG.rust, 20, 28); else _dgPill(ctx, mx, my, e.label, 26, _DG.cream, _DG.ink, _DG.line); ctx.restore(); }
+          });
+          nodes.forEach((nd, i) => {
+            const p = clamp((lt - sts[i]) / 0.5); if (p <= 0) return; const col = nd.color || _DG_PAL[i % _DG_PAL.length], sc = 0.7 + 0.3 * Math.min(1, easeOutBack(p));
+            ctx.save(); ctx.globalAlpha *= clamp(p * 2); ctx.translate(pos[i][0], pos[i][1]); ctx.scale(sc, sc);
+            ctx.fillStyle = col; ctx.beginPath(); ctx.arc(0, 0, nr, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = _DG.cream; ctx.lineWidth = 4; ctx.stroke();
+            ctx.fillStyle = _DG.cream; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            const ls = String(nd.label || '').split('\n'), fs = o.labelSize ?? 32; ls.forEach((ln, k) => { const s = _dgFit(ctx, ln, nr * 1.7, fs, 700); ctx.font = _dgFont(700, s); ctx.fillText(ln, 0, (k - (ls.length - 1) / 2) * fs * 1.2); });
+            ctx.restore();
+          });
+          return { pos };
+        },
+
+        // ---------- 반전 / 전복 ----------
+        //  flipCard(ctx, lt, { front:{label,icon,color,tag}, back:{…}, flipAt, flipDuration, cx, cy, cardW, cardH, startDelay })  앞면 → 뒷면으로 뒤집힘
+        flipCard(ctx, lt, o = {}) {
+          const cx = o.cx ?? 960, cy = o.cy ?? 560, w = o.cardW ?? 640, h = o.cardH ?? 520, t0 = o.startDelay || 0; if (lt < t0) return;
+          const q = clamp((lt - (o.flipAt ?? 2)) / (o.flipDuration ?? 0.9)), k = easeInOutCubic(q), back = q >= 0.5, sx = Math.max(0.001, Math.abs(Math.cos(k * Math.PI)));
+          ctx.save(); ctx.translate(cx, cy); ctx.scale(sx, 1 + 0.05 * Math.sin(k * Math.PI)); ctx.translate(-cx, -cy);
+          if (back) _dgNodeCard(this, ctx, 10, cx, cy, w, h, o.back || {}, 0, Object.assign({}, o, { border: (o.back && o.back.color) || _DG.rust }));
+          else _dgNodeCard(this, ctx, lt, cx, cy, w, h, o.front || {}, t0, o);
+          ctx.restore();
+        },
+        // 두 항목이 자리를 맞바꿈(위치 전복). swapAt 부터 호를 그리며 교환
+        //  swapPlaces(ctx, lt, { a:{…}, b:{…}, swapAt, swapDuration, arc, cx, cy, gap, cardW, cardH, startDelay })
+        swapPlaces(ctx, lt, o = {}) {
+          const cx = o.cx ?? 960, cy = o.cy ?? 560, gap = o.gap ?? 320, w = o.cardW ?? 380, h = o.cardH ?? 400, t0 = o.startDelay || 0, arc = o.arc ?? 150;
+          const ax = cx - (gap / 2 + w / 2), bx = cx + (gap / 2 + w / 2), k = easeInOutCubic(clamp((lt - (o.swapAt ?? 2)) / (o.swapDuration ?? 1.2))), s = Math.sin(k * Math.PI) * arc;
+          _dgNodeCard(this, ctx, lt, bx + (ax - bx) * k, cy + s, w, h, o.b || {}, t0 + 0.4, o);
+          _dgNodeCard(this, ctx, lt, ax + (bx - ax) * k, cy - s, w, h, o.a || {}, t0, o);
+          const ia = clamp((lt - (t0 + 0.9)) / 0.4); if (ia > 0) { ctx.save(); ctx.globalAlpha *= ia * (1 - 0.6 * k); this.icon(ctx, 'refresh', cx, cy, 96, 10, { color: _DG.cream, bg: 'circle', bgColor: _DG.taupe, anim: 'none' }); ctx.restore(); }
+        },
+
+        // ---------- 비교 ----------
+        // 벤 다이어그램(2~3개 집합). sets:[{label,color,items:[]}], overlap:{label, items:[]}
+        venn(ctx, lt, o = {}) {
+          const sets = o.sets || [], n = sets.length; if (n < 2) return null;
+          const cx = o.cx ?? 960, cy = o.cy ?? 560, r = o.r ?? 250;
+          const cs = n === 2 ? [[cx - r * 0.62, cy], [cx + r * 0.62, cy]] : [[cx - r * 0.62, cy + r * 0.36], [cx + r * 0.62, cy + r * 0.36], [cx, cy - r * 0.72]];
+          const mid = n === 2 ? [cx, cy] : [cx, cy + r * 0.1];
+          sets.forEach((s, i) => {
+            const p = clamp((lt - _dgStart(o, i)) / 0.6); if (p <= 0) return;
+            const col = s.color || _DG_PAL[i % _DG_PAL.length], c = cs[i], rr = r * (0.8 + 0.2 * easeOutBack(p));
+            ctx.save(); ctx.globalAlpha *= clamp(p * 2); ctx.fillStyle = col + '59'; ctx.strokeStyle = col; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(c[0], c[1], rr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            let dx = c[0] - mid[0], dy = c[1] - mid[1]; const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const fs = _dgFit(ctx, s.label || '', 360, 44, 700); ctx.fillStyle = col; ctx.font = _dgFont(700, fs);
+            const lx = c[0] + dx * (r + 40) * (n === 2 ? 0.0 : 1) , ly = n === 2 ? c[1] - r - 40 : c[1] + dy * (r + 40);
+            ctx.fillText(s.label || '', n === 2 ? c[0] + dx * r * 0.2 : lx, ly);
+            ctx.fillStyle = _DG.ink; (s.items || []).forEach((it, k, arr) => { const f2 = _dgFit(ctx, it, r * 0.78, 30, 500); ctx.font = _dgFont(500, f2); ctx.fillText(it, c[0] + dx * r * (n === 2 ? 0.42 : 0.38), c[1] + dy * r * (n === 2 ? 0 : 0.38) + (k - (arr.length - 1) / 2) * 40); });
+            ctx.restore();
+          });
+          const ov = o.overlap, oAt = o.overlapAt ?? (Math.max(...sets.map((_, i) => _dgStart(o, i))) + 0.5);
+          if (ov && lt >= oAt) { const p = clamp((lt - oAt) / 0.4); ctx.save(); ctx.globalAlpha *= p; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = _DG.ink; const f1 = _dgFit(ctx, ov.label || '', r * 0.7, 36, 700); ctx.font = _dgFont(700, f1); ctx.fillText(ov.label || '', mid[0], mid[1] - ((ov.items || []).length ? 24 : 0)); (ov.items || []).forEach((it, k) => { const f2 = _dgFit(ctx, it, r * 0.62, 28, 500); ctx.font = _dgFont(500, f2); ctx.fillText(it, mid[0], mid[1] + 20 + k * 36); }); ctx.restore(); }
+          return { cs };
+        },
+        // 2×2 매트릭스. items:[{label,x,y(-1~1),color}], xAxis:{left,right}, yAxis:{bottom,top}, quads:[좌상,우상,좌하,우하]
+        quadrant(ctx, lt, o = {}) {
+          const cx = o.cx ?? 960, cy = o.cy ?? 560, w = o.w ?? 1000, h = o.h ?? 600, xa = o.xAxis || {}, ya = o.yAxis || {}, t0 = o.startDelay || 0, p = clamp((lt - t0) / 0.6); if (p <= 0) return;
+          ctx.save(); ctx.globalAlpha *= p; ctx.textBaseline = 'middle';
+          ctx.fillStyle = _DG.cream; ctx.strokeStyle = _DG.line; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(cx - w / 2, cy - h / 2, w, h, 20); ctx.fill(); ctx.stroke();
+          ctx.strokeStyle = _DG.taupe; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(cx - w / 2, cy); ctx.lineTo(cx + w / 2, cy); ctx.moveTo(cx, cy - h / 2); ctx.lineTo(cx, cy + h / 2); ctx.stroke();
+          ctx.fillStyle = _DG.taupe; ctx.font = _dgFont(600, 32); ctx.textAlign = 'left'; ctx.fillText(xa.left || '', cx - w / 2 + 16, cy - 26); ctx.textAlign = 'right'; ctx.fillText(xa.right || '', cx + w / 2 - 16, cy - 26);
+          ctx.textAlign = 'center'; ctx.fillText(ya.top || '', cx, cy - h / 2 + 30); ctx.fillText(ya.bottom || '', cx, cy + h / 2 - 30);
+          const qc = [[-1, -1], [1, -1], [-1, 1], [1, 1]]; ctx.fillStyle = '#C9BDA6'; ctx.font = _dgFont(700, 40);
+          (o.quads || []).forEach((q, i) => { ctx.textAlign = qc[i][0] < 0 ? 'left' : 'right'; ctx.fillText(q, cx + qc[i][0] * (w / 2 - 22), cy + qc[i][1] * (h / 2 - 96) + (qc[i][1] < 0 ? -0 : 0)); });
+          ctx.restore();
+          (o.items || []).forEach((it, i) => {
+            const q = clamp((lt - (o.startTimes && o.startTimes[i] != null ? o.startTimes[i] : t0 + 0.6 + i * 0.45)) / 0.45); if (q <= 0) return;
+            const x = cx + it.x * w * 0.42, y = cy - it.y * h * 0.42, col = it.color || _DG_PAL[i % _DG_PAL.length];
+            ctx.save(); ctx.globalAlpha *= clamp(q * 2); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, 26 * easeOutBack(q), 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = _DG.cream; ctx.lineWidth = 3; ctx.stroke();
+            ctx.fillStyle = _DG.ink; ctx.textBaseline = 'middle'; const right = it.x < 0.45, fs = _dgFit(ctx, it.label || '', 230, 34, 700); ctx.font = _dgFont(700, fs); ctx.textAlign = right ? 'left' : 'right'; ctx.fillText(it.label || '', x + (right ? 40 : -40), y); ctx.restore();
+          });
+        },
+        // 비교표. cols:[{label,color}|문자열], rows:[{label, values:[true|false|'문구']}]
+        comparisonTable(ctx, lt, o = {}) {
+          const cols = (o.cols || []).map(c => typeof c === 'string' ? { label: c } : c), rows = o.rows || [], nc = cols.length; if (!nc) return null;
+          const labelW = o.labelW ?? 360, colW = o.colW ?? 300, rowH = o.rowH ?? 96, headH = o.headH ?? 104, cx = o.cx ?? 960, cy = o.cy ?? 560;
+          const tw = labelW + nc * colW, th = headH + rows.length * rowH, x0 = cx - tw / 2, y0 = cy - th / 2, h0 = o.startDelay || 0;
+          cols.forEach((c, j) => { const p = clamp((lt - h0 - j * 0.2) / 0.45); if (p <= 0) return; const col = c.color || _DG_PAL[j % _DG_PAL.length]; ctx.save(); ctx.globalAlpha *= p; ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect(x0 + labelW + j * colW + 6, y0, colW - 12, headH - 8, 16); ctx.fill(); ctx.fillStyle = _DG.cream; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const fs = _dgFit(ctx, c.label || '', colW - 40, 40, 700); ctx.font = _dgFont(700, fs); ctx.fillText(c.label || '', x0 + labelW + j * colW + colW / 2, y0 + headH / 2 - 4); ctx.restore(); });
+          rows.forEach((r, i) => {
+            const st = (o.startTimes && o.startTimes[i] != null) ? o.startTimes[i] : h0 + 0.5 + i * (o.stagger ?? 0.5), p = clamp((lt - st) / 0.45); if (p <= 0) return; const y = y0 + headH + i * rowH + rowH / 2;
+            ctx.save(); ctx.globalAlpha *= p; if (i % 2 === 0) { ctx.fillStyle = 'rgba(255,253,249,0.9)'; ctx.beginPath(); ctx.roundRect(x0, y - rowH / 2 + 4, tw, rowH - 8, 14); ctx.fill(); }
+            ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; const fs = _dgFit(ctx, r.label || '', labelW - 40, 38, 700); ctx.fillStyle = _DG.ink; ctx.font = _dgFont(700, fs); ctx.fillText(r.label || '', x0 + 24, y);
+            (r.values || []).forEach((v, j) => {
+              const vx = x0 + labelW + j * colW + colW / 2;
+              if (v === true || v === false) { ctx.fillStyle = v ? _DG.sage : _DG.rust; ctx.beginPath(); ctx.arc(vx, y, 24, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = _DG.cream; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.beginPath();
+                if (v) { ctx.moveTo(vx - 10, y + 1); ctx.lineTo(vx - 2, y + 9); ctx.lineTo(vx + 11, y - 8); } else { ctx.moveTo(vx - 9, y - 9); ctx.lineTo(vx + 9, y + 9); ctx.moveTo(vx + 9, y - 9); ctx.lineTo(vx - 9, y + 9); } ctx.stroke(); }
+              else { ctx.textAlign = 'center'; const s = _dgFit(ctx, String(v), colW - 30, 34, 600); ctx.fillStyle = _DG.ink; ctx.font = _dgFont(600, s); ctx.fillText(String(v), vx, y); ctx.textAlign = 'left'; }
+            });
+            ctx.restore();
+          });
+          return { x0, y0, tw, th };
+        },
+        // 항목별 2개 막대 비교. items:[{label, a, b}], aLabel/bLabel/aColor/bColor
+        compareBars(ctx, lt, o = {}) {
+          const items = o.items || [], n = items.length; if (!n) return null;
+          const cx = o.cx ?? 960, cy = o.cy ?? 580, W = o.w ?? 1400, aC = o.aColor || _DG.rust, bC = o.bColor || _DG.navy, mx = o.max ?? Math.max(...items.map(i => Math.max(i.a, i.b)));
+          const C = this.layoutColumn(n, { cx, cy, itemH: o.rowH ?? 120, gap: 22, maxH: 640 }), x0 = cx - W / 2, bx = x0 + 300, bw = W - 300 - 120;
+          const lg = clamp((lt - (o.startDelay || 0)) / 0.4);
+          if (lg > 0) { ctx.save(); ctx.globalAlpha *= lg; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.font = _dgFont(600, 32); [[aC, o.aLabel || 'A', 0], [bC, o.bLabel || 'B', 1]].forEach(([c, t, k]) => { ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(bx + k * 250, C.top - 62, 28, 28, 6); ctx.fill(); ctx.fillStyle = _DG.ink; ctx.fillText(t, bx + 40 + k * 250, C.top - 47); }); ctx.restore(); }
+          items.forEach((it, i) => {
+            const st = _dgStart(o, i) + 0.3, p = easeOutCubic((lt - st) / 0.7), y = C.ys[i]; if (lt < st - 0.2) return; const a = clamp((lt - st + 0.2) / 0.3);
+            ctx.save(); ctx.globalAlpha *= a; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; const fs = _dgFit(ctx, it.label || '', 280, 40, 700); ctx.fillStyle = _DG.ink; ctx.font = _dgFont(700, fs); ctx.fillText(it.label || '', x0, y);
+            [[it.a, aC, -22], [it.b, bC, 22]].forEach(([v, c, dy]) => { const wv = bw * (v / mx) * p; ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(bx, y + dy - 17, Math.max(wv, 2), 34, 8); ctx.fill(); if (p > 0.6) { ctx.fillStyle = _DG.ink; ctx.font = _dgFont(600, 28); ctx.fillText(String(it.fmt ? it.fmt(v) : v), bx + wv + 14, y + dy); } });
+            ctx.restore();
+          });
+          return C;
+        },
+
+        // ---------- 주석 / 설명 ----------
+        // 대상 위치(x,y)에 점 + 설명 상자(tx,ty)를 선으로 연결. number 가 있으면 번호 배지
+        //  callout(ctx, lt, { x, y, tx, ty, text, sub, w, number, color, startDelay })
+        callout(ctx, lt, o = {}) {
+          const x = o.x ?? 960, y = o.y ?? 540, tx = o.tx ?? x + 280, ty = o.ty ?? y - 190, w = o.w ?? 420, h = o.h ?? (o.sub ? 150 : 104), col = o.color || _DG.rust, t0 = o.startDelay || 0, p = clamp((lt - t0) / 0.9); if (p <= 0) return;
+          const ex = x < tx - w / 2 ? tx - w / 2 : x > tx + w / 2 ? tx + w / 2 : tx, ey = (x >= tx - w / 2 && x <= tx + w / 2) ? (y < ty ? ty - h / 2 : ty + h / 2) : ty;
+          const dp = easeOutCubic(p / 0.6 > 1 ? 1 : p / 0.6), pulse = (lt - t0) % 1.4 / 1.4;
+          ctx.save(); ctx.globalAlpha *= clamp(p * 3);
+          ctx.strokeStyle = col; ctx.globalAlpha *= (1 - pulse) * 0.6; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x, y, 12 + pulse * 30, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+          ctx.save(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = _DG.cream; ctx.lineWidth = 3; ctx.stroke();
+          ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (ex - x) * dp, y + (ey - y) * dp); ctx.stroke(); ctx.restore();
+          const bp = clamp((p - 0.5) / 0.5); if (bp <= 0) return;
+          ctx.save(); ctx.globalAlpha *= bp; ctx.translate(tx, ty); ctx.scale(0.9 + 0.1 * easeOutBack(bp), 0.9 + 0.1 * easeOutBack(bp));
+          ctx.fillStyle = _DG.cream; ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, 18); ctx.fill(); ctx.stroke();
+          ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; const pad = o.number != null ? 78 : 28, tw = w - pad - 24;
+          if (o.number != null) _dgBadge(ctx, -w / 2 + 44, 0, String(o.number), col, 26, 30);
+          const s1 = _dgFit(ctx, o.text || '', tw, 36, 700); ctx.fillStyle = _DG.ink; ctx.font = _dgFont(700, s1); ctx.fillText(o.text || '', -w / 2 + pad, o.sub ? -22 : 0);
+          if (o.sub) { const s2 = _dgFit(ctx, o.sub, tw, 26, 500); ctx.fillStyle = _DG.taupe; ctx.font = _dgFont(500, s2); ctx.fillText(o.sub, -w / 2 + pad, 26); }
+          ctx.restore();
+        },
+        // 범위 중괄호 + 설명. orient 'v'(세로 범위 y1~y2, x 위치) | 'h'(가로 범위 x1~x2, y 위치). side 'right'|'left'|'below'|'above'
+        //  bracket(ctx, lt, { orient, x, y1, y2 | y, x1, x2, side, label, color, startDelay, labelW })
+        bracket(ctx, lt, o = {}) {
+          const v = (o.orient || 'v') === 'v', col = o.color || _DG.taupe, t0 = o.startDelay || 0, p = easeOutCubic((lt - t0) / 0.8); if (p <= 0) return;
+          const a = v ? (o.y1 ?? 300) : (o.x1 ?? 500), b = v ? (o.y2 ?? 700) : (o.x2 ?? 1400), len = b - a, sd = (o.side === 'left' || o.side === 'above') ? -1 : 1, base = v ? (o.x ?? 1300) : (o.y ?? 800);
+          const M = (u, w) => v ? [base + sd * w, a + u] : [a + u, base + sd * w];
+          const path = () => { const m = len / 2, c = Math.min(40, len / 4); ctx.beginPath(); let q = M(0, 0); ctx.moveTo(q[0], q[1]);
+            const seg = (u1, w1, u2, w2, u3, w3) => { const A1 = M(u1, w1), A2 = M(u2, w2), A3 = M(u3, w3); ctx.bezierCurveTo(A1[0], A1[1], A2[0], A2[1], A3[0], A3[1]); };
+            seg(0, 24, 0, 24, c, 24); q = M(m - c, 24); ctx.lineTo(q[0], q[1]); seg(m - c * 0.5, 24, m - c * 0.4, 24, m, 48); seg(m + c * 0.4, 24, m + c * 0.5, 24, m + c, 24); q = M(len - c, 24); ctx.lineTo(q[0], q[1]); seg(len, 24, len, 24, len, 0); };
+          ctx.save(); ctx.beginPath(); if (v) ctx.rect(base - 120, a - 6, 240, (len + 12) * p); else ctx.rect(a - 6, base - 120, (len + 12) * p, 240); ctx.clip();
+          ctx.strokeStyle = col; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; path(); ctx.stroke(); ctx.restore();
+          if (o.label && p > 0.7) { const q = M(len / 2, 48 + 22); ctx.save(); ctx.globalAlpha *= clamp((p - 0.7) / 0.3); ctx.fillStyle = _DG.ink; ctx.textBaseline = 'middle';
+            ctx.textAlign = v ? (sd > 0 ? 'left' : 'right') : 'center'; const ls = String(o.label).split('\n'), fs = o.labelSize ?? 38; ls.forEach((ln, k) => { const s = _dgFit(ctx, ln, o.labelW ?? 360, fs, 700); ctx.font = _dgFont(700, s); ctx.fillText(ln, q[0], q[1] + (k - (ls.length - 1) / 2) * fs * 1.3 + (v ? 0 : sd * 22)); }); ctx.restore(); }
+        },
+        // 영역 강조 박스(점선이 그려짐) + 이름표. highlightBox(ctx, lt, { cx, cy, w, h, label, color, startDelay })
+        highlightBox(ctx, lt, o = {}) {
+          const cx = o.cx ?? 960, cy = o.cy ?? 540, w = o.w ?? 600, h = o.h ?? 360, col = o.color || _DG.rust, t0 = o.startDelay || 0, p = clamp((lt - t0) / (o.duration ?? 0.9)); if (p <= 0) return;
+          const per = 2 * (w + h);
+          ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.setLineDash(p < 1 ? [per * easeOutCubic(p), per] : [18, 12]);
+          ctx.beginPath(); ctx.roundRect(cx - w / 2, cy - h / 2, w, h, 20); ctx.stroke(); ctx.setLineDash([]);
+          if (o.fill !== false) { ctx.globalAlpha *= 0.08 * easeOutCubic(p); ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect(cx - w / 2, cy - h / 2, w, h, 20); ctx.fill(); }
+          ctx.restore();
+          if (o.label && p > 0.6) { ctx.save(); ctx.globalAlpha *= clamp((p - 0.6) / 0.4); _dgPill(ctx, cx - w / 2 + 20 + 0, cy - h / 2 - 4, o.label, 30, col, _DG.cream); ctx.restore(); }
+        },
+        // 말풍선. speechBubble(ctx, lt, { x, y, w, h, text, tail:'bottom-left'|'bottom-right'|'top-left'|'top-right', color, startDelay })
+        speechBubble(ctx, lt, o = {}) {
+          const x = o.x ?? 960, y = o.y ?? 540, w = o.w ?? 520, h = o.h ?? 170, col = o.color || _DG.navy, p = clamp((lt - (o.startDelay || 0)) / 0.5); if (p <= 0) return;
+          const tail = o.tail || 'bottom-left', down = tail.startsWith('bottom'), left = tail.endsWith('left'), sc = 0.8 + 0.2 * easeOutBack(p);
+          ctx.save(); ctx.globalAlpha *= clamp(p * 2); ctx.translate(x, y); ctx.scale(sc, sc);
+          ctx.fillStyle = _DG.cream; ctx.strokeStyle = col; ctx.lineWidth = 5; ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, 28); ctx.fill(); ctx.stroke();
+          const tx = left ? -w / 2 + 90 : w / 2 - 90, ty = down ? h / 2 : -h / 2, dir = down ? 1 : -1;
+          ctx.fillStyle = _DG.cream; ctx.beginPath(); ctx.moveTo(tx - 22, ty - dir * 2); ctx.lineTo(tx + (left ? -30 : 30), ty + dir * 46); ctx.lineTo(tx + 22, ty - dir * 2); ctx.closePath(); ctx.fill();
+          ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(tx - 22, ty); ctx.lineTo(tx + (left ? -30 : 30), ty + dir * 46); ctx.lineTo(tx + 22, ty); ctx.stroke();
+          ctx.fillStyle = _DG.cream; ctx.fillRect(tx - 20, ty - dir * 4 - 4, 40, 8);
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const ls = String(o.text || '').split('\n'), fs = o.fontSize ?? 38;
+          ls.forEach((ln, k) => { const s = _dgFit(ctx, ln, w - 60, fs, 700); ctx.fillStyle = _DG.ink; ctx.font = _dgFont(700, s); ctx.fillText(ln, 0, (k - (ls.length - 1) / 2) * fs * 1.3); });
+          ctx.restore();
+        },
+        // 번호 마커(설명 순서 표시). marker(ctx, lt, { x, y, n, color, size, startDelay })
+        marker(ctx, lt, o = {}) {
+          const p = clamp((lt - (o.startDelay || 0)) / 0.4); if (p <= 0) return; const r = (o.size ?? 56) / 2;
+          ctx.save(); ctx.globalAlpha *= clamp(p * 2); ctx.translate(o.x ?? 960, o.y ?? 540); ctx.scale(0.5 + 0.5 * easeOutBack(p), 0.5 + 0.5 * easeOutBack(p));
+          ctx.fillStyle = o.color || _DG.rust; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = _DG.cream; ctx.lineWidth = 4; ctx.stroke();
+          ctx.fillStyle = _DG.cream; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = _dgFont(700, r * 1.05); ctx.fillText(String(o.n ?? o.text ?? ''), 0, 1); ctx.restore();
         }
 
       };
