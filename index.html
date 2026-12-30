@@ -114,6 +114,11 @@
         🖼️ 5. 이미지 에셋
         <input type="file" id="assetInput" accept="image/*" multiple />
       </label>
+      <label class="btn sec" title="설명 문장으로 이미지를 만드는 폰트">
+        🧠 Neuron 폰트
+        <input type="file" id="neuronInput" accept=".ttf,.otf,.woff,.woff2" />
+      </label>
+      <label title="생성 이미지 글자 크기(300 이상)">크기 <input type="number" id="neuronSize" value="600" min="300" step="50" style="width:70px" /></label>
     </div>
 
     <div class="group">
@@ -5403,9 +5408,70 @@
     };
     durInput.onchange = (e) => { duration = Math.max(1, parseFloat(e.target.value) || 10); scrubber.max = duration; updateUI(); };
 
+    // ===== Neuron-Max 폰트 이미지: PNG가 없는 asset:// 이름을 설명 문장으로 생성 =====
+    const genMap = new Map(), genCache = new Map();
+    let neuronData = null, neuronReady = false, hfGen = Promise.resolve();
+    async function setNeuronFont(buffer) {
+      const face = new FontFace('NeuronMHF', buffer); await face.load(); document.fonts.add(face);
+      neuronData = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(new Blob([buffer], { type: 'font/ttf' })); });
+      neuronReady = true; genCache.clear(); queueImages();
+    }
+    function imageSentences() {
+      const el = new DOMParser().parseFromString(rawLoadedHtml, 'text/html').getElementById('hf-images');
+      try { return Object.entries(el ? JSON.parse(el.textContent) : {}); } catch (e) { statusMsg.textContent = '⚠️ hf-images JSON 형식 오류'; return []; }
+    }
+    async function neuronImage(sentence, px) {
+      let h = 2166136261; for (const ch of sentence) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+      const seed = h % 10000, abc = '.!@#$%^*_+=:;/?~'; let s = h || 1, noise = '';
+      for (let i = 0; i < 12288; i++) { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; noise += abc[s % abc.length]; }
+      const text = `${sentence} ${seed}|${noise}`;
+      const css = `font-family:NeuronMHF;font-size:${px}px;font-variation-settings:'PLAY' 16;font-feature-settings:'rlig' 1,'kern' 1;letter-spacing:0;white-space:pre`;
+      const span = document.createElement('span'); span.style.cssText = css + ';position:absolute;left:-99999px;top:0'; span.textContent = text;
+      document.body.appendChild(span); const w = Math.ceil(span.getBoundingClientRect().width); span.remove();
+      if (!w || w > px * 12) throw new Error('폰트 셰이핑 실패 (Neuron-Max.ttf 확인)');
+      const W = w + px, H = px * 3, esc = text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><style>@font-face{font-family:NeuronMHF;src:url(${neuronData})}text{${css};fill:#fff}</style><text x="${px / 2}" y="${px * 2}">${esc}</text></svg>`;
+      const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); await img.decode();
+      const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true });
+      let x0 = W, y0 = H, x1 = -1, y1 = -1;
+      for (let n = 0; n < 4 && x1 < 0; n++) {
+        await new Promise(r => setTimeout(r, 250 * (n + 1))); g.drawImage(img, 0, 0);
+        const a = g.getImageData(0, 0, W, H).data;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (a[(y * W + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      }
+      if (x1 < 0) throw new Error('빈 이미지');
+      // 이미지 카드(1800x715) 비율의 어두운 배경 중앙에 배치
+      const bw = x1 - x0 + 1, bh = y1 - y0 + 1, H2 = Math.round(Math.max(bh * 1.1, bw * 1.1 * 715 / 1800)), W2 = Math.round(H2 * 1800 / 715);
+      const out = document.createElement('canvas'); out.width = W2; out.height = H2; const o = out.getContext('2d');
+      o.fillStyle = '#0b0d12'; o.fillRect(0, 0, W2, H2); o.drawImage(c, x0, y0, bw, bh, (W2 - bw) / 2, (H2 - bh) / 2, bw, bh);
+      return URL.createObjectURL(await new Promise(r => out.toBlob(r, 'image/png')));
+    }
+    // 이미지를 렌더링 전에 한 번만 만들어 두고, 프레임에서는 PNG처럼 그리기만 한다
+    function queueImages() {
+      hfGen = hfGen.then(async () => {
+        const html = rawLoadedHtml, todo = imageSentences().filter(([name]) => !assetMap.has(name));
+        genMap.clear(); if (!todo.length) return;
+        if (!neuronReady) { statusMsg.textContent = `⚠️ 생성할 이미지 ${todo.length}개: Neuron-Max.ttf 를 선택하세요`; return; }
+        const px = Math.max(300, +document.getElementById('neuronSize').value || 600); let fail = '';
+        for (let i = 0; i < todo.length; i++) {
+          const [name, sentence] = todo[i], key = px + '|' + sentence;
+          statusMsg.textContent = `🧠 이미지 생성 ${i + 1}/${todo.length}: ${sentence}`;
+          await new Promise(r => setTimeout(r, 30));
+          try { if (!genCache.has(key)) genCache.set(key, await neuronImage(sentence, px)); genMap.set(name, genCache.get(key)); }
+          catch (e) { fail = `${name}: ${e.message}`; }
+        }
+        if (html !== rawLoadedHtml) return;
+        await new Promise(r => { frame.addEventListener('load', r, { once: true }); frame.srcdoc = buildInjectedHtml(rawLoadedHtml); });
+        statusMsg.textContent = fail ? `⚠️ 이미지 생성 실패 - ${fail}` : `🧠 이미지 ${genMap.size}개 생성 완료`;
+      }).catch(e => { statusMsg.textContent = `⚠️ 이미지 생성 오류: ${e.message}`; });
+    }
+    document.getElementById('neuronInput').onchange = async (e) => { const f = e.target.files[0]; if (f) try { await setNeuronFont(await f.arrayBuffer()); } catch (err) { statusMsg.textContent = `⚠️ 폰트 로드 실패: ${err.message}`; } };
+    document.getElementById('neuronSize').onchange = queueImages;
+    fetch('./Neuron-Max.ttf').then(r => r.ok ? r.arrayBuffer() : null).then(b => b && setNeuronFont(b)).catch(() => {});
+
     function buildInjectedHtml(rawHtml) {
       let processed = rawHtml;
-      assetMap.forEach((blobUrl, filename) => { processed = processed.split(`asset://${filename}`).join(blobUrl); });
+      new Map([...genMap, ...assetMap]).forEach((blobUrl, filename) => { processed = processed.split(`asset://${filename}`).join(blobUrl); });
       const bridgeScript = `<script>window.HF_FX = window.parent.createHF_FX ? window.parent.createHF_FX() : {};<\/script>`;
       return processed.includes('<head>') ? processed.replace('<head>', `<head>\n${bridgeScript}`) : bridgeScript + processed;
     }
@@ -5424,6 +5490,7 @@
           currentTime = 0; updateUI();
           const b = document.getElementById('badgeHtml'); b.textContent = `HTML: ${file.name}`; b.classList.add('loaded');
           statusMsg.textContent = `✅ HTML 로드 완료 (${file.name})`;
+          frame.onload = null; queueImages();
         };
       };
       reader.readAsText(file, 'UTF-8');
@@ -5499,6 +5566,7 @@
       if (assetMap.size > 0) b.classList.add('loaded');
       if (rawLoadedHtml) frame.srcdoc = buildInjectedHtml(rawLoadedHtml);
       statusMsg.textContent = `🖼️ 이미지 에셋 ${assetMap.size}개 등록 완료`;
+      if (rawLoadedHtml) queueImages();
     }
     document.getElementById('assetInput').onchange = (e) => registerAssets(e.target.files);
     stageBox.ondragover = (e) => e.preventDefault();
@@ -5653,6 +5721,12 @@
     };
 
     async function runExport(segs, partName, cfg) {
+      // 이미지 생성이 끝난 뒤, 모든 장면을 한 번씩 그려 이미지 로딩까지 마치고 시작
+      await hfGen;
+      const missing = imageSentences().filter(([n]) => !assetMap.has(n) && !genMap.has(n));
+      if (missing.length && !confirm(`이미지 ${missing.length}개가 아직 없습니다. 빈 자리표시자로 렌더링할까요?`)) return;
+      const fw = frame.contentWindow;
+      if (typeof fw?.renderAtTime === 'function') { for (let t = 0; t < duration; t += 0.5) fw.renderAtTime(t); await new Promise(r => setTimeout(r, 800)); }
       const innerCanvas = frame.contentDocument?.querySelector('canvas');
       if (!innerCanvas) { alert('내부에 <canvas>를 사용하는 AI HTML이 필요합니다.'); return; }
       stopPlay(); isRendering = true;
