@@ -5422,13 +5422,20 @@
     }
     async function neuronImage(sentence, px) {
       let h = 2166136261; for (const ch of sentence) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
-      const seed = h % 10000, abc = '.!@#$%^*_+=:;/?~'; let s = h || 1, noise = '';
-      for (let i = 0; i < 12288; i++) { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; noise += abc[s % abc.length]; }
-      const text = `${sentence} ${seed}|${noise}`;
+      const seed = h % 10000, abc = '.!@#$%^*_+=:;/?~';
       const css = `font-family:NeuronMHF;font-size:${px}px;font-variation-settings:'PLAY' 16;font-feature-settings:'rlig' 1,'kern' 1;letter-spacing:0;white-space:pre`;
-      const span = document.createElement('span'); span.style.cssText = css + ';position:absolute;left:-99999px;top:0'; span.textContent = text;
-      document.body.appendChild(span); const w = Math.ceil(span.getBoundingClientRect().width); span.remove();
-      if (!w || w > px * 12) throw new Error('폰트 셰이핑 실패 (Neuron-Max.ttf 확인)');
+      // 에디션마다 노이즈 길이가 달라서(Max 27648 · Ultra 12288 · XL 6912) 셰이핑되는 길이를 찾는다
+      let text = '', w = 0; const tried = [];
+      for (const len of [27648, 12288, 6912]) {
+        let s = h || 1, noise = '';
+        for (let i = 0; i < len; i++) { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; noise += abc[s % abc.length]; }
+        text = `${sentence} ${seed}|${noise}`;
+        const span = document.createElement('span'); span.style.cssText = css + ';position:absolute;left:-99999px;top:0'; span.textContent = text;
+        document.body.appendChild(span); w = Math.ceil(span.getBoundingClientRect().width); span.remove();
+        tried.push(`${len}자=${w}px`);
+        if (w && w <= px * 12) break;
+      }
+      if (!w || w > px * 12) { console.warn('[Neuron] 셰이핑 실패', sentence, tried.join(', ')); throw new Error(`폰트 셰이핑 실패 (${tried.join(', ')})`); }
       const W = w + px, H = px * 3, esc = text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><style>@font-face{font-family:NeuronMHF;src:url(${neuronData})}text{${css};fill:#fff}</style><text x="${px / 2}" y="${px * 2}">${esc}</text></svg>`;
       const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); await img.decode();
@@ -5440,8 +5447,8 @@
         for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (a[(y * W + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
       }
       if (x1 < 0) throw new Error('빈 이미지');
-      // 이미지 카드(1800x715) 비율의 어두운 배경 중앙에 배치
-      const bw = x1 - x0 + 1, bh = y1 - y0 + 1, H2 = Math.round(Math.max(bh * 1.1, bw * 1.1 * 715 / 1800)), W2 = Math.round(H2 * 1800 / 715);
+      // 144x96(3:2) 비율, 여백 없이 배치
+      const bw = x1 - x0 + 1, bh = y1 - y0 + 1, H2 = Math.round(Math.max(bh, bw * 2 / 3)), W2 = Math.round(H2 * 3 / 2);
       const out = document.createElement('canvas'); out.width = W2; out.height = H2; const o = out.getContext('2d');
       o.fillStyle = '#0b0d12'; o.fillRect(0, 0, W2, H2); o.drawImage(c, x0, y0, bw, bh, (W2 - bw) / 2, (H2 - bh) / 2, bw, bh);
       return URL.createObjectURL(await new Promise(r => out.toBlob(r, 'image/png')));
@@ -5467,7 +5474,7 @@
     }
     document.getElementById('neuronInput').onchange = async (e) => { const f = e.target.files[0]; if (f) try { await setNeuronFont(await f.arrayBuffer()); } catch (err) { statusMsg.textContent = `⚠️ 폰트 로드 실패: ${err.message}`; } };
     document.getElementById('neuronSize').onchange = queueImages;
-    fetch('./Neuron-Max.ttf').then(r => r.ok ? r.arrayBuffer() : null).then(b => b && setNeuronFont(b)).catch(() => {});
+    if (location.protocol !== 'file:') fetch('./Neuron-Max.ttf').then(r => r.ok ? r.arrayBuffer() : null).then(b => b && setNeuronFont(b)).catch(() => {});
 
     function buildInjectedHtml(rawHtml) {
       let processed = rawHtml;
